@@ -1,28 +1,16 @@
 from django.urls import include, path
 from drf_spectacular.utils import extend_schema
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import sections, views
+from .auth_views import LoginView, RoleView
 
 
 # ==============================================================================
 # AUTENTIFIKATSIYA VIEWLARI (Swagger uchun Rol va Description bilan)
+# Login: auth_views.LoginView (login yoki username bilan kirish)
 # ==============================================================================
-
-class TaggedTokenObtainPairView(TokenObtainPairView):
-    @extend_schema(
-        tags=["Autentifikatsiya"],
-        summary="Tizimga kirish (Login) [Rol: Mehmon]",
-        description=(
-            "Rol: Mehmon (tizimga kirmagan foydalanuvchi). Login (username/email) "
-            "va parolni yuborib tizimga kirish hamda JWT access va refresh "
-            "tokenlarni olish uchun endpoint."
-        ),
-    )
-    def post(self, request, *args, **kwargs):
-        return super().post(request, *args, **kwargs)
-
 
 class TaggedTokenRefreshView(TokenRefreshView):
     @extend_schema(
@@ -59,9 +47,10 @@ router.register("goals", views.GoalViewSet, basename="goals")
 
 
 urlpatterns = [
-    # --- Autentifikatsiya [Rol: Mehmon / Refresh token egasi] ---
-    path("auth/login/", TaggedTokenObtainPairView.as_view(), name="token_obtain_pair"),
+    # --- Autentifikatsiya ---
+    path("auth/login/", LoginView.as_view(), name="token_obtain_pair"),
     path("auth/refresh/", TaggedTokenRefreshView.as_view(), name="token_refresh"),
+    path("auth/me/", RoleView.as_view(), name="auth-me"),
 
     # --- Asosiy sahifa va Qidiruv (views.py) [Rol: Talaba] ---
     path("dashboard/", views.DashboardView.as_view(), name="dashboard"),
