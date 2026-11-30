@@ -2,7 +2,6 @@
 Autentifikatsiya: login (login yoki username bilan), rol aniqlash.
 """
 from django.contrib.auth import get_user_model
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, serializers
 from rest_framework.response import Response
@@ -11,14 +10,22 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 
+def _has_related_profile(user, attr_name):
+    """Foydalanuvchida bog'langan profil (masalan, student yoki teacher) borligini xavfsiz tekshiradi."""
+    try:
+        return getattr(user, attr_name, None) is not None
+    except Exception:
+        return False
+
+
 def get_roles(user):
     """Asosiy rol birinchi turadi: admin > teacher > student."""
     roles = []
     if user.is_staff or user.is_superuser:
         roles.append("admin")
-    if hasattr(user, "teacher"):
+    if _has_related_profile(user, "teacher"):
         roles.append("teacher")
-    if hasattr(user, "student"):
+    if _has_related_profile(user, "student"):
         roles.append("student")
     return roles
 
@@ -37,11 +44,11 @@ def user_payload(user):
 def resolve_username(login):
     """
     Katta-kichik harfga e'tiborsiz username qidiradi ("AZIZBEK" -> "azizbek").
-    Aniq bitta foydalanuvchi topilsagina almashtiriladi, aks holda o'zgarmaydi.
+    Mos keluvchi foydalanuvchi topilsa, uning bazadagi aniq username'i qaytariladi.
     """
     User = get_user_model()
-    users = list(User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": login})[:2])
-    return users[0].get_username() if len(users) == 1 else login
+    user = User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": login}).first()
+    return user.get_username() if user else login
 
 
 class LoginSerializer(TokenObtainPairSerializer):
@@ -62,16 +69,20 @@ class LoginSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
-        login = str(attrs.pop("login", "") or attrs.get(self.username_field) or "").strip()
+        login = str(
+            attrs.pop("login", "") or attrs.get(self.username_field) or ""
+        ).strip()
         if not login:
-            raise serializers.ValidationError({"login": "Login (username) kiritilishi shart."})
+            raise serializers.ValidationError(
+                {"login": "Login (username) kiritilishi shart."}
+            )
         attrs[self.username_field] = resolve_username(login)
         data = super().validate(attrs)
         data["user"] = user_payload(self.user)
         return data
 
 
-class _UserInfoSerializer(serializers.Serializer):
+class UserInfoSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     username = serializers.CharField()
     full_name = serializers.CharField()
@@ -82,7 +93,7 @@ class _UserInfoSerializer(serializers.Serializer):
 class LoginResponseSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()
-    user = _UserInfoSerializer()
+    user = UserInfoSerializer()
 
 
 class LoginView(TokenObtainPairView):
@@ -117,7 +128,7 @@ class RoleView(APIView):
             "ism-familiyasi va roli. Frontend qaysi sahifani ko'rsatishni shu "
             "orqali hal qiladi."
         ),
-        responses=OpenApiTypes.OBJECT,
+        responses={200: UserInfoSerializer},
     )
     def get(self, request):
         return Response(user_payload(request.user))

@@ -39,7 +39,9 @@ WEEKDAYS = {
 class HasStudentProfile(permissions.IsAuthenticated):
     """Rol: Talaba — faqat tizimga kirgan va Student profiliga ega foydalanuvchilar."""
     def has_permission(self, request, view):
-        return super().has_permission(request, view) and hasattr(request.user, "student")
+        if not super().has_permission(request, view):
+            return False
+        return Student.objects.filter(user=request.user).exists()
 
 
 def parse_month(value):
@@ -48,13 +50,26 @@ def parse_month(value):
     if not value:
         return today.year, today.month
     try:
-        y, m = value.split("-")
-        y, m = int(y), int(m)
-        if 1 <= m <= 12:
+        parts = value.split("-")
+        if len(parts) != 2:
+            raise ValueError
+        y, m = int(parts[0]), int(parts[1])
+        if 1 <= m <= 12 and 1900 <= y <= 2100:
             return y, m
-    except ValueError:
+    except (ValueError, TypeError):
         pass
     raise ValidationError({"month": "Format YYYY-MM bo'lishi kerak, masalan 2026-11."})
+
+
+def parse_positive_int(value, field_name):
+    """Query parametrni musbat butun songa o'tkazadi."""
+    try:
+        num = int(value)
+        if num <= 0:
+            raise ValueError
+        return num
+    except (ValueError, TypeError):
+        raise ValidationError({field_name: "Musbat butun son bo'lishi kerak."})
 
 
 def _summary(qs):
@@ -80,8 +95,8 @@ def _summary(qs):
 # ==============================================================================
 
 class ProfileSerializer(serializers.ModelSerializer):
-    first_name = serializers.CharField(source="user.first_name")
-    last_name = serializers.CharField(source="user.last_name")
+    first_name = serializers.CharField(source="user.first_name", required=False)
+    last_name = serializers.CharField(source="user.last_name", required=False)
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", required=False, allow_blank=True)
     group = serializers.CharField(source="group.name", read_only=True)
@@ -98,15 +113,16 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         user_data = validated_data.pop("user", {})
-        for key, value in user_data.items():
-            setattr(instance.user, key, value)
-        instance.user.save()
+        if user_data:
+            for key, value in user_data.items():
+                setattr(instance.user, key, value)
+            instance.user.save()
         return super().update(instance, validated_data)
 
 
 class AttendanceItemSerializer(serializers.ModelSerializer):
-    subject = serializers.CharField(source="subject.name")
-    status_display = serializers.CharField(source="get_status_display")
+    subject = serializers.CharField(source="subject.name", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
 
     class Meta:
         model = Attendance
@@ -114,8 +130,8 @@ class AttendanceItemSerializer(serializers.ModelSerializer):
 
 
 class LessonSerializer(serializers.ModelSerializer):
-    subject = serializers.CharField(source="subject.name")
-    teacher = serializers.CharField(source="subject.teacher")
+    subject = serializers.CharField(source="subject.name", read_only=True)
+    teacher = serializers.CharField(source="subject.teacher", read_only=True)
     weekday_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -131,6 +147,7 @@ class LessonSerializer(serializers.ModelSerializer):
 
 class NotificationSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source="get_category_display", read_only=True)
+    is_read = serializers.BooleanField()
 
     class Meta:
         model = Notification
@@ -209,7 +226,7 @@ class ProfileView(APIView):
         }
 
     def get(self, request):
-        student = request.user.student
+        student = Student.objects.select_related("user", "group").get(user=request.user)
         data = ProfileSerializer(student, context={"request": request}).data
         return Response({"profile": data, "stats": self._stats(student)})
 
@@ -219,7 +236,7 @@ class ProfileView(APIView):
                 {"detail": "Yuborilgan ma'lumot bo'sh."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        student = request.user.student
+        student = Student.objects.select_related("user", "group").get(user=request.user)
         s = ProfileSerializer(student, data=request.data, partial=True, context={"request": request})
         s.is_valid(raise_exception=True)
         s.save()
@@ -256,7 +273,8 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         if p.get("status") in ("present", "absent", "late"):
             qs = qs.filter(status=p["status"])
         if p.get("subject"):
-            qs = qs.filter(subject_id=p["subject"])
+            subj_id = parse_positive_int(p["subject"], "subject")
+            qs = qs.filter(subject_id=subj_id)
         return qs
 
     @extend_schema(
@@ -286,7 +304,8 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     )
     @action(detail=False, url_path="by-subject")
     def by_subject(self, request):
-        subjects = Subject.objects.filter(groups=request.user.student.group)
+        student = request.user.student
+        subjects = Subject.objects.filter(groups=student.group)
         result = []
         for sub in subjects:
             row = _summary(self._base().filter(subject=sub))
@@ -337,7 +356,10 @@ class ScheduleViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def get_queryset(self):
         qs = Lesson.objects.filter(group=self.request.user.student.group).select_related("subject")
         if self.request.query_params.get("weekday"):
-            qs = qs.filter(weekday=self.request.query_params["weekday"])
+            weekday = parse_positive_int(self.request.query_params["weekday"], "weekday")
+            if weekday > 7:
+                raise ValidationError({"weekday": "1 dan 7 gacha bo'lishi kerak."})
+            qs = qs.filter(weekday=weekday)
         return qs
 
     @extend_schema(
@@ -353,8 +375,11 @@ class ScheduleViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def week(self, request):
         today = timezone.localdate().isoweekday()
         grouped = {d: [] for d in range(1, 7)}
-        for lesson in self.get_queryset():
-            grouped.setdefault(lesson.weekday, []).append(self.get_serializer(lesson).data)
+        lessons = list(self.get_queryset().order_by("weekday", "start_time"))
+        serialized = self.get_serializer(lessons, many=True).data
+        for lesson, item in zip(lessons, serialized):
+            if lesson.weekday in grouped:
+                grouped[lesson.weekday].append(item)
         return Response([
             {"weekday": d, "name": WEEKDAYS[d], "is_today": d == today, "lessons": items}
             for d, items in grouped.items()
@@ -367,7 +392,7 @@ class ScheduleViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     )
     @action(detail=False)
     def today(self, request):
-        qs = self.get_queryset().filter(weekday=timezone.localdate().isoweekday())
+        qs = self.get_queryset().filter(weekday=timezone.localdate().isoweekday()).order_by("start_time")
         return Response(self.get_serializer(qs, many=True).data)
 
     @extend_schema(
@@ -381,7 +406,7 @@ class ScheduleViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     @action(detail=False)
     def next(self, request):
         now = timezone.localtime()
-        base = Lesson.objects.filter(group=request.user.student.group).select_related("subject")
+        base = Lesson.objects.filter(group=request.user.student.group).select_related("subject").order_by("start_time")
         for offset in range(0, 8):
             day = now + timedelta(days=offset)
             lessons = base.filter(weekday=day.isoweekday())
@@ -417,12 +442,9 @@ class RatingView(APIView):
         me = request.user.student
         p = request.query_params
         scope = p.get("scope", "all")
-        try:
-            limit = min(int(p.get("limit", 20)), 100)
-        except ValueError:
-            raise ValidationError({"limit": "Butun son bo'lishi kerak."})
+        limit = min(parse_positive_int(p.get("limit", 20), "limit"), 100)
 
-        flt = Q(grades__subject_id=p["subject"]) if p.get("subject") else None
+        flt = Q(grades__subject_id=parse_positive_int(p["subject"], "subject")) if p.get("subject") else None
         qs = Student.objects.select_related("user", "group")
         if scope == "group":
             qs = qs.filter(group=me.group)
