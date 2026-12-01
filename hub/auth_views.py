@@ -1,13 +1,12 @@
 """
-Autentifikatsiya: login (login yoki username bilan), rol aniqlash.
+Autentifikatsiya (FBV uslubida): login (yoki username) + password orqali kirish, rol aniqlash.
 """
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, serializers
+from rest_framework import permissions, serializers, status
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework.views import APIView
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.tokens import RefreshToken
 
 
 def _has_related_profile(user, attr_name):
@@ -35,59 +34,48 @@ def user_payload(user):
     return {
         "id": user.id,
         "username": user.get_username(),
-        "full_name": user.get_full_name(),
         "role": roles[0] if roles else None,
         "roles": roles,
     }
 
 
-def resolve_username(login):
+def resolve_username(login_input):
     """
     Katta-kichik harfga e'tiborsiz username qidiradi ("AZIZBEK" -> "azizbek").
     Mos keluvchi foydalanuvchi topilsa, uning bazadagi aniq username'i qaytariladi.
     """
     User = get_user_model()
-    user = User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": login}).first()
-    return user.get_username() if user else login
+    user = User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": login_input}).first()
+    return user.get_username() if user else login_input
 
 
-class LoginSerializer(TokenObtainPairSerializer):
-    default_error_messages = {"no_active_account": "Login yoki parol noto'g'ri."}
+def build_tokens_for_user(user):
+    """Foydalanuvchi uchun access va refresh JWT tokenlarni yaratadi (payload'ga role yozadi)."""
+    refresh = RefreshToken.for_user(user)
+    roles = get_roles(user)
+    if roles:
+        refresh["role"] = roles[0]
+    return {
+        "refresh": str(refresh),
+        "access": str(refresh.access_token),
+    }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # `login` va `username` ikkalasi ham qabul qilinadi (bir xil ma'noda)
-        self.fields[self.username_field].required = False
-        self.fields["login"] = serializers.CharField(write_only=True, required=False)
 
-    @classmethod
-    def get_token(cls, user):
-        token = super().get_token(user)
-        roles = get_roles(user)
-        if roles:
-            token["role"] = roles[0]
-        return token
-
-    def validate(self, attrs):
-        login = str(
-            attrs.pop("login", "") or attrs.get(self.username_field) or ""
-        ).strip()
-        if not login:
-            raise serializers.ValidationError(
-                {"login": "Login (username) kiritilishi shart."}
-            )
-        attrs[self.username_field] = resolve_username(login)
-        data = super().validate(attrs)
-        data["user"] = user_payload(self.user)
-        return data
+class LoginInputSerializer(serializers.Serializer):
+    login = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    password = serializers.CharField(required=True, allow_blank=False, write_only=True)
 
 
 class UserInfoSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     username = serializers.CharField()
-    full_name = serializers.CharField()
     role = serializers.CharField(allow_null=True)
     roles = serializers.ListField(child=serializers.CharField())
+
+
+class LoginInputSerializer(serializers.Serializer):
+    login = serializers.CharField(required=True, allow_blank=False, write_only=True)
+    password = serializers.CharField(required=True, allow_blank=False, write_only=True)
 
 
 class LoginResponseSerializer(serializers.Serializer):
@@ -96,39 +84,73 @@ class LoginResponseSerializer(serializers.Serializer):
     user = UserInfoSerializer()
 
 
-class LoginView(TokenObtainPairView):
-    serializer_class = LoginSerializer
+@extend_schema(
+    tags=["Autentifikatsiya"],
+    summary="Tizimga kirish (Login) [Rol: Mehmon]",
+    description=(
+        "Rol: Mehmon (tizimga kirmagan foydalanuvchi). `login` (katta-kichik "
+        "harf farq qilmaydi) va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
+        "`access` (2 soat), `refresh` (7 kun) tokenlar va foydalanuvchi roli "
+        "(`admin`, `teacher`, `student`) qaytadi. Login yoki parol xato bo'lsa "
+        "401, maydon bo'sh bo'lsa 400."
+    ),
+    request=LoginInputSerializer,
+    responses={200: LoginResponseSerializer},
+)
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+def login_view(request):
+    """POST /api/auth/login/ — login + password orqali token olish."""
+    serializer = LoginInputSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
 
-    @extend_schema(
-        tags=["Autentifikatsiya"],
-        summary="Tizimga kirish (Login) [Rol: Mehmon]",
-        description=(
-            "Rol: Mehmon (tizimga kirmagan foydalanuvchi). Login maydoni `login` "
-            "yoki `username` deb yuboriladi (ikkalasi bir xil, katta-kichik harf "
-            "farq qilmaydi) va `password`. Muvaffaqiyatli bo'lsa `access` (2 soat), "
-            "`refresh` (7 kun) tokenlar va foydalanuvchi roli (`admin`, `teacher`, "
-            "`student`) qaytadi. Login yoki parol xato bo'lsa 401, maydon bo'sh "
-            "bo'lsa 400."
-        ),
-        responses={200: LoginResponseSerializer},
+    raw_login = serializer.validated_data["login"].strip()
+    password = serializer.validated_data["password"]
+
+    if not raw_login:
+        return Response(
+            {"login": ["Login kiritilishi shart."]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    User = get_user_model()
+    user_obj = User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": raw_login}).first()
+    if user_obj and not user_obj.is_active:
+        return Response(
+            {"detail": "Foydalanuvchi faol emas."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    username = user_obj.get_username() if user_obj else raw_login
+    user = authenticate(request, **{User.USERNAME_FIELD: username, "password": password})
+
+    if user is None:
+        return Response(
+            {"detail": "Login yoki parol noto'g'ri."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    tokens = build_tokens_for_user(user)
+    return Response(
+        {
+            "access": tokens["access"],
+            "refresh": tokens["refresh"],
+            "user": user_payload(user),
+        },
+        status=status.HTTP_200_OK,
     )
-    def post(self, request, *args, **kwargs):
-        return super().post(request, *args, **kwargs)
 
-
-class RoleView(APIView):
+@extend_schema(
+    tags=["Autentifikatsiya"],
+    summary="Men kimman? (rolni aniqlash) [Rol: Tizimga kirgan foydalanuvchi]",
+    description=(
+        "Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username va "
+        "roli. Frontend qaysi sahifani ko'rsatishni shu orqali hal qiladi."
+    ),
+    responses={200: UserInfoSerializer},
+)
+@api_view(["GET"])
+@permission_classes([permissions.IsAuthenticated])
+def role_view(request):
     """GET /api/auth/me/ — kim kirgan va roli nima."""
-    permission_classes = [permissions.IsAuthenticated]
-
-    @extend_schema(
-        tags=["Autentifikatsiya"],
-        summary="Men kimman? (rolni aniqlash) [Rol: Tizimga kirgan foydalanuvchi]",
-        description=(
-            "Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username, "
-            "ism-familiyasi va roli. Frontend qaysi sahifani ko'rsatishni shu "
-            "orqali hal qiladi."
-        ),
-        responses={200: UserInfoSerializer},
-    )
-    def get(self, request):
-        return Response(user_payload(request.user))
+    return Response(user_payload(request.user), status=status.HTTP_200_OK)

@@ -4,12 +4,12 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import sections, views
-from .auth_views import LoginView, RoleView
+from .auth_views import login_view, role_view
 
 
 # ==============================================================================
 # AUTENTIFIKATSIYA VIEWLARI (Swagger uchun Rol va Description bilan)
-# Login: auth_views.LoginView (login yoki username bilan kirish)
+# Login: auth_views.login_view (FBV — login yoki username bilan kirish)
 # ==============================================================================
 
 class TaggedTokenRefreshView(TokenRefreshView):
@@ -47,10 +47,10 @@ router.register("goals", views.GoalViewSet, basename="goals")
 
 
 urlpatterns = [
-    # --- Autentifikatsiya ---
-    path("auth/login/", LoginView.as_view(), name="token_obtain_pair"),
+    # --- Autentifikatsiya (FBV) ---
+    path("auth/login/", login_view, name="token_obtain_pair"),
     path("auth/refresh/", TaggedTokenRefreshView.as_view(), name="token_refresh"),
-    path("auth/me/", RoleView.as_view(), name="auth-me"),
+    path("auth/me/", role_view, name="auth-me"),
 
     # --- Asosiy sahifa va Qidiruv (views.py) [Rol: Talaba] ---
     path("dashboard/", views.DashboardView.as_view(), name="dashboard"),

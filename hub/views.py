@@ -1,11 +1,12 @@
-from datetime import timedelta
-
 from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Q
 from django.utils import timezone
 
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -30,10 +31,20 @@ from .serializers import (
 class HasStudentProfile(permissions.IsAuthenticated):
     """Rol: Talaba — faqat Student profiliga ega foydalanuvchilar uchun."""
     def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view)
-            and hasattr(request.user, "student")
-        )
+        if not super().has_permission(request, view):
+            return False
+        return Student.objects.filter(user=request.user).exists()
+
+
+def parse_positive_int(value, field_name):
+    """Query parametrni musbat butun songa o'tkazadi."""
+    try:
+        num = int(value)
+        if num <= 0:
+            raise ValueError
+        return num
+    except (ValueError, TypeError):
+        raise ValidationError({field_name: "Musbat butun son bo'lishi kerak."})
 
 
 def attendance_summary(student):
@@ -54,6 +65,7 @@ def attendance_summary(student):
         "keldi": c["present"],
         "qoldirilgan": c["absent"],
         "kechikish": c["late"],
+        "total": c["total"],
     }
 
 
@@ -79,10 +91,11 @@ class DashboardView(APIView):
     permission_classes = [HasStudentProfile]
 
     def get(self, request):
-        student = request.user.student
+        student = Student.objects.select_related("user", "group").get(user=request.user)
         ctx = {"request": request}
         today = timezone.localdate()
 
+        summary = attendance_summary(student)
         avg = (
             Grade.objects.filter(student=student)
             .aggregate(a=Avg("score"))["a"] or 0
@@ -106,12 +119,12 @@ class DashboardView(APIView):
             },
             "profile": StudentSerializer(student, context=ctx).data,
             "stats": {
-                "attendance_percent": attendance_summary(student)["percent"],
+                "attendance_percent": summary["percent"],
                 "average_grade": round(avg, 1),
                 "subjects_count": Subject.objects.filter(groups=student.group).count(),
                 "pending_assignments": pending.count(),
             },
-            "attendance": attendance_summary(student),
+            "attendance": summary,
             "recent_grades": GradeSerializer(
                 Grade.objects.filter(student=student).select_related("subject")[:5],
                 many=True
@@ -154,17 +167,19 @@ class MeView(APIView):
     permission_classes = [HasStudentProfile]
 
     def get(self, request):
+        student = Student.objects.select_related("user", "group").get(user=request.user)
         return Response(
             StudentSerializer(
-                request.user.student,
+                student,
                 context={"request": request}
             ).data
         )
 
     def patch(self, request):
-        s = ProfileUpdateSerializer(data=request.data, partial=True)
+        student = Student.objects.select_related("user", "group").get(user=request.user)
+        s = ProfileUpdateSerializer(student, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
-        student = s.update(request.user.student, s.validated_data)
+        student = s.save()
 
         return Response(
             StudentSerializer(
@@ -222,15 +237,26 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def by_subject(self, request):
         student = request.user.student
         subjects = Subject.objects.filter(groups=student.group)
-        result = []
+        grouped_counts = {}
 
-        for subj in subjects:
-            qs = Attendance.objects.filter(student=student, subject=subj)
-            c = qs.aggregate(
+        for row in (
+            Attendance.objects
+            .filter(student=student, subject__in=subjects)
+            .values("subject_id")
+            .annotate(
                 present=Count("id", filter=Q(status="present")),
                 absent=Count("id", filter=Q(status="absent")),
                 late=Count("id", filter=Q(status="late")),
                 total=Count("id"),
+            )
+        ):
+            grouped_counts[row["subject_id"]] = row
+
+        result = []
+        for subj in subjects:
+            c = grouped_counts.get(
+                subj.id,
+                {"present": 0, "absent": 0, "late": 0, "total": 0},
             )
             percent = round(c["present"] / c["total"] * 100) if c["total"] else 0
             result.append({
@@ -284,7 +310,10 @@ class GradeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             .select_related("subject")
         )
         subject = self.request.query_params.get("subject")
-        return qs.filter(subject_id=subject) if subject else qs
+        if subject:
+            subject_id = parse_positive_int(subject, "subject")
+            qs = qs.filter(subject_id=subject_id)
+        return qs
 
 
 # ----------------------------------------------------------
@@ -335,7 +364,7 @@ class AssignmentViewSet(
     @action(detail=True, methods=["post"])
     def submit(self, request, pk=None):
         assignment = self.get_object()
-        file = request.data.get("file")
+        file = request.FILES.get("file") or request.data.get("file")
         comment = str(request.data.get("comment") or "").strip()
 
         if not file and not comment:
@@ -344,13 +373,14 @@ class AssignmentViewSet(
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        defaults = {"comment": comment}
+        if file:
+            defaults["file"] = file
+
         _, created = Submission.objects.update_or_create(
             assignment=assignment,
             student=request.user.student,
-            defaults={
-                "comment": comment,
-                **({"file": file} if file else {}),
-            },
+            defaults=defaults,
         )
 
         return Response(
@@ -384,7 +414,12 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             .select_related("subject")
         )
         day = self.request.query_params.get("weekday")
-        return qs.filter(weekday=day) if day else qs
+        if day:
+            weekday = parse_positive_int(day, "weekday")
+            if weekday > 7:
+                raise ValidationError({"weekday": "1 dan 7 gacha bo'lishi kerak."})
+            qs = qs.filter(weekday=weekday)
+        return qs
 
     @extend_schema(
         tags=["Dars jadvali"],
@@ -398,7 +433,7 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def today(self, request):
         qs = self.get_queryset().filter(
             weekday=timezone.localdate().isoweekday()
-        )
+        ).order_by("start_time")
         return Response(self.get_serializer(qs, many=True).data)
 
     @extend_schema(
@@ -765,7 +800,9 @@ class BookViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        q = self.request.query_params.get("q", "")
+        q = self.request.query_params.get("q", "").strip()
+        if not q:
+            return Book.objects.all()
         return Book.objects.filter(
             Q(title__icontains=q) | Q(author__icontains=q)
         )
@@ -836,9 +873,11 @@ class ChangePasswordView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if len(new_password) < 8:
+        try:
+            validate_password(new_password, request.user)
+        except DjangoValidationError as exc:
             return Response(
-                {"detail": "Yangi parol kamida 8 ta belgidan iborat bo'lishi kerak."},
+                {"new_password": list(exc.messages)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
