@@ -1,13 +1,21 @@
-from django.contrib.auth import update_session_auth_hash
+"""
+Talaba va umumiy API'lar.
+
+settings.py -> REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] ga qo'shing:
+    "password_change": "5/hour",
+    "chat": "30/min",
+"""
+from datetime import timedelta
+
 from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, Q
 from django.utils import timezone
 
-from rest_framework import mixins, permissions, status, viewsets
+from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -20,20 +28,29 @@ from .serializers import (
     AnnouncementSerializer, AssignmentSerializer, AttendanceSerializer,
     BookSerializer, ChatMessageSerializer, GoalSerializer, GradeSerializer,
     LessonSerializer, NotificationSerializer, ProfileUpdateSerializer,
-    StudentSerializer, UserSettingsSerializer,
+    StudentSerializer, SubmissionSerializer, UserSettingsSerializer,
 )
+
+CHAT_HISTORY_LIMIT = 100
+RATING_TOP = 20
 
 
 # ==============================================================================
-# RUXSATLAR (PERMISSIONS) VA YORDAMCHI FUNKSIYALAR
+# RUXSATLAR, THROTTLE VA YORDAMCHI FUNKSIYALAR
 # ==============================================================================
 
 class HasStudentProfile(permissions.IsAuthenticated):
     """Rol: Talaba — faqat Student profiliga ega foydalanuvchilar uchun."""
     def has_permission(self, request, view):
-        if not super().has_permission(request, view):
-            return False
-        return Student.objects.filter(user=request.user).exists()
+        return super().has_permission(request, view) and hasattr(request.user, "student")
+
+
+class PasswordChangeThrottle(UserRateThrottle):
+    scope = "password_change"
+
+
+class ChatThrottle(UserRateThrottle):
+    scope = "chat"
 
 
 def parse_positive_int(value, field_name):
@@ -47,19 +64,19 @@ def parse_positive_int(value, field_name):
         raise ValidationError({field_name: "Musbat butun son bo'lishi kerak."})
 
 
+def _full_name(user):
+    return user.get_full_name() or user.get_username()
+
+
 def attendance_summary(student):
     """Talabaning umumiy davomat statistikasini hisoblaydi."""
-    qs = Attendance.objects.filter(student=student)
-
-    c = qs.aggregate(
+    c = Attendance.objects.filter(student=student).aggregate(
         present=Count("id", filter=Q(status="present")),
         absent=Count("id", filter=Q(status="absent")),
         late=Count("id", filter=Q(status="late")),
         total=Count("id"),
     )
-
     percent = round(c["present"] / c["total"] * 100) if c["total"] else 0
-
     return {
         "percent": percent,
         "keldi": c["present"],
@@ -67,6 +84,22 @@ def attendance_summary(student):
         "kechikish": c["late"],
         "total": c["total"],
     }
+
+
+def submitted_ids_for(student):
+    """Talaba topshirgan vazifalar ID lari (AssignmentSerializer N+1 oldini oladi)."""
+    return set(
+        Submission.objects.filter(student=student).values_list("assignment_id", flat=True)
+    )
+
+
+def visible_announcements(user):
+    """Talaba faqat umumiy va o'z guruhining e'lonlarini ko'radi."""
+    qs = Announcement.objects.select_related("author", "group")
+    student = getattr(user, "student", None)
+    if student is not None:
+        qs = qs.filter(Q(group__isnull=True) | Q(group=student.group))
+    return qs
 
 
 # ==============================================================================
@@ -86,6 +119,7 @@ def attendance_summary(student):
         "davomat xulosasi, so'nggi 5 ta baho, yaqinlashayotgan 4 ta topshiriq "
         "va so'nggi 3 ta e'lon."
     ),
+    responses={200: serializers.DictField()},
 )
 class DashboardView(APIView):
     permission_classes = [HasStudentProfile]
@@ -96,22 +130,15 @@ class DashboardView(APIView):
         today = timezone.localdate()
 
         summary = attendance_summary(student)
-        avg = (
-            Grade.objects.filter(student=student)
-            .aggregate(a=Avg("score"))["a"] or 0
-        )
+        avg = Grade.objects.filter(student=student).aggregate(a=Avg("score"))["a"] or 0
 
-        pending = (
-            Assignment.objects.filter(
-                group=student.group,
-                due_date__gte=today
-            )
-            .exclude(submissions__student=student)
-        )
+        pending = Assignment.objects.filter(
+            group=student.group, due_date__gte=today
+        ).exclude(submissions__student=student)
 
         return Response({
             "greeting": {
-                "full_name": request.user.get_full_name(),
+                "full_name": _full_name(request.user),
                 "quote": (
                     "Bilim — kelajak sari yo'l. Bugungi kichik "
                     "harakatlar ertangi katta natijalarni beradi!"
@@ -127,16 +154,16 @@ class DashboardView(APIView):
             "attendance": summary,
             "recent_grades": GradeSerializer(
                 Grade.objects.filter(student=student).select_related("subject")[:5],
-                many=True
+                many=True,
             ).data,
             "upcoming_assignments": AssignmentSerializer(
                 pending.select_related("subject")[:4],
                 many=True,
-                context=ctx
+                # pending ro'yxatdagilarning hammasi topshirilmagan
+                context={**ctx, "submitted_ids": set()},
             ).data,
             "announcements": AnnouncementSerializer(
-                Announcement.objects.all()[:3],
-                many=True
+                visible_announcements(request.user)[:3], many=True
             ).data,
             "daily_message": "Bugun ham o'zingizdan eng yaxshisini bering!",
         })
@@ -153,6 +180,7 @@ class DashboardView(APIView):
             "Rol: Talaba. Tizimga kirgan talabaning shaxsiy ma'lumotlarini "
             "(ism-familiya, guruh va boshqa profil maydonlari) qaytaradi."
         ),
+        responses={200: StudentSerializer},
     ),
     patch=extend_schema(
         tags=["Profil"],
@@ -161,32 +189,29 @@ class DashboardView(APIView):
             "Rol: Talaba. Talabaga o'z profilidagi ruxsat etilgan shaxsiy "
             "ma'lumotlarni qisman o'zgartirish imkonini beradi."
         ),
+        request=ProfileUpdateSerializer,
+        responses={200: StudentSerializer},
     ),
 )
 class MeView(APIView):
     permission_classes = [HasStudentProfile]
 
+    def _get_student(self, request):
+        return Student.objects.select_related("user", "group").get(user=request.user)
+
     def get(self, request):
-        student = Student.objects.select_related("user", "group").get(user=request.user)
         return Response(
-            StudentSerializer(
-                student,
-                context={"request": request}
-            ).data
+            StudentSerializer(self._get_student(request), context={"request": request}).data
         )
 
     def patch(self, request):
-        student = Student.objects.select_related("user", "group").get(user=request.user)
-        s = ProfileUpdateSerializer(student, data=request.data, partial=True)
+        student = self._get_student(request)
+        s = ProfileUpdateSerializer(
+            student, data=request.data, partial=True, context={"request": request}
+        )
         s.is_valid(raise_exception=True)
         student = s.save()
-
-        return Response(
-            StudentSerializer(
-                student,
-                context={"request": request}
-            ).data
-        )
+        return Response(StudentSerializer(student, context={"request": request}).data)
 
 
 # ----------------------------------------------------------
@@ -207,11 +232,9 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [HasStudentProfile]
 
     def get_queryset(self):
-        return (
-            Attendance.objects
-            .filter(student=self.request.user.student)
-            .select_related("subject")
-        )
+        return Attendance.objects.filter(
+            student=self.request.user.student
+        ).select_related("subject")
 
     @extend_schema(
         tags=["Davomat"],
@@ -220,6 +243,7 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             "Rol: Talaba. Talabaning umumiy davomat foizi, kelgan kunlar, "
             "qoldirilgan kunlar va kechikishlar sonini qaytaradi."
         ),
+        responses={200: serializers.DictField()},
     )
     @action(detail=False)
     def summary(self, request):
@@ -232,16 +256,16 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             "Rol: Talaba. Talabaning davomat ko'rsatkichlarini har bir fan "
             "bo'yicha alohida hisoblab qaytaradi."
         ),
+        responses={200: serializers.ListField(child=serializers.DictField())},
     )
     @action(detail=False, url_path="by-subject")
     def by_subject(self, request):
         student = request.user.student
         subjects = Subject.objects.filter(groups=student.group)
-        grouped_counts = {}
-
-        for row in (
-            Attendance.objects
-            .filter(student=student, subject__in=subjects)
+        grouped_counts = {
+            row["subject_id"]: row
+            for row in Attendance.objects.filter(student=student, subject__in=subjects)
+            .order_by()
             .values("subject_id")
             .annotate(
                 present=Count("id", filter=Q(status="present")),
@@ -249,15 +273,12 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
                 late=Count("id", filter=Q(status="late")),
                 total=Count("id"),
             )
-        ):
-            grouped_counts[row["subject_id"]] = row
+        }
 
+        empty = {"present": 0, "absent": 0, "late": 0, "total": 0}
         result = []
         for subj in subjects:
-            c = grouped_counts.get(
-                subj.id,
-                {"present": 0, "absent": 0, "late": 0, "total": 0},
-            )
+            c = grouped_counts.get(subj.id, empty)
             percent = round(c["present"] / c["total"] * 100) if c["total"] else 0
             result.append({
                 "subject_id": subj.id,
@@ -268,7 +289,6 @@ class AttendanceViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
                 "kechikish": c["late"],
                 "total": c["total"],
             })
-
         return Response(result)
 
     @extend_schema(
@@ -304,15 +324,10 @@ class GradeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [HasStudentProfile]
 
     def get_queryset(self):
-        qs = (
-            Grade.objects
-            .filter(student=self.request.user.student)
-            .select_related("subject")
-        )
+        qs = Grade.objects.filter(student=self.request.user.student).select_related("subject")
         subject = self.request.query_params.get("subject")
         if subject:
-            subject_id = parse_positive_int(subject, "subject")
-            qs = qs.filter(subject_id=subject_id)
+            qs = qs.filter(subject_id=parse_positive_int(subject, "subject"))
         return qs
 
 
@@ -340,17 +355,21 @@ class GradeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 class AssignmentViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
-    viewsets.GenericViewSet
+    viewsets.GenericViewSet,
 ):
     serializer_class = AssignmentSerializer
     permission_classes = [HasStudentProfile]
 
     def get_queryset(self):
-        return (
-            Assignment.objects
-            .filter(group=self.request.user.student.group)
-            .select_related("subject")
-        )
+        return Assignment.objects.filter(
+            group=self.request.user.student.group
+        ).select_related("subject")
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        if not getattr(self, "swagger_fake_view", False):
+            ctx["submitted_ids"] = submitted_ids_for(self.request.user.student)
+        return ctx
 
     @extend_schema(
         tags=["Topshiriqlar"],
@@ -358,34 +377,35 @@ class AssignmentViewSet(
         description=(
             "Rol: Talaba. Talaba tanlangan topshiriq uchun fayl (file) yoki "
             "izoh (comment) yuborishi mumkin (kamida bittasi bo'lishi shart). "
-            "Oldin yuborilgan bo'lsa yangilanadi, aks holda yangi yozuv yaratiladi."
+            "Oldin yuborilgan bo'lsa yangilanadi, aks holda yangi yozuv yaratiladi. "
+            "Baholangan topshiriqni qayta yuborib bo'lmaydi."
         ),
+        request=SubmissionSerializer,
+        responses={200: SubmissionSerializer, 201: SubmissionSerializer},
     )
     @action(detail=True, methods=["post"])
     def submit(self, request, pk=None):
-        assignment = self.get_object()
-        file = request.FILES.get("file") or request.data.get("file")
-        comment = str(request.data.get("comment") or "").strip()
+        assignment = self.get_object()  # faqat o'z guruhining vazifasi
+        student = request.user.student
+        existing = Submission.objects.filter(assignment=assignment, student=student).first()
 
-        if not file and not comment:
+        if existing and existing.score is not None:
             return Response(
-                {"detail": "Fayl yoki izoh yuboring."},
-                status=status.HTTP_400_BAD_REQUEST
+                {"detail": "Baholangan topshiriqni qayta yuborib bo'lmaydi."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        defaults = {"comment": comment}
-        if file:
-            defaults["file"] = file
-
-        _, created = Submission.objects.update_or_create(
-            assignment=assignment,
-            student=request.user.student,
-            defaults=defaults,
+        # Serializer fayl kengaytmasi va hajmini tekshiradi
+        s = SubmissionSerializer(
+            existing, data=request.data, partial=existing is not None,
+            context={"request": request},
         )
+        s.is_valid(raise_exception=True)
+        s.save(assignment=assignment, student=student, submitted_at=timezone.now())
 
         return Response(
-            {"detail": "Topshirildi"},
-            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+            {"detail": "Topshirildi", **s.data},
+            status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED,
         )
 
 
@@ -407,12 +427,13 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     serializer_class = LessonSerializer
     permission_classes = [HasStudentProfile]
 
+    def _base(self):
+        return Lesson.objects.filter(
+            group=self.request.user.student.group
+        ).select_related("subject__teacher__user")
+
     def get_queryset(self):
-        qs = (
-            Lesson.objects
-            .filter(group=self.request.user.student.group)
-            .select_related("subject")
-        )
+        qs = self._base()
         day = self.request.query_params.get("weekday")
         if day:
             weekday = parse_positive_int(day, "weekday")
@@ -431,7 +452,7 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     )
     @action(detail=False)
     def today(self, request):
-        qs = self.get_queryset().filter(
+        qs = self._base().filter(
             weekday=timezone.localdate().isoweekday()
         ).order_by("start_time")
         return Response(self.get_serializer(qs, many=True).data)
@@ -440,23 +461,25 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         tags=["Dars jadvali"],
         summary="Keyingi dars [Rol: Talaba]",
         description=(
-            "Rol: Talaba. Talabaning bugungi kunda boshlanish vaqti hozirgi "
-            "vaqtdan keyin bo'lgan navbatdagi darsini qaytaradi."
+            "Rol: Talaba. Hozirgi vaqtdan boshlab kelgusi 8 kun ichidagi eng "
+            "birinchi navbatdagi darsni (sanasi bilan birga) qaytaradi."
         ),
     )
     @action(detail=False)
     def next(self, request):
-        now_time = timezone.localtime().time()
-        weekday = timezone.localdate().isoweekday()
-        lesson = (
-            self.get_queryset()
-            .filter(weekday=weekday, start_time__gte=now_time)
-            .order_by("start_time")
-            .first()
-        )
-        if not lesson:
-            return Response({"detail": "Keyingi dars topilmadi."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(self.get_serializer(lesson).data)
+        now = timezone.localtime()
+        base = self._base().order_by("start_time")
+        for offset in range(8):
+            day = now + timedelta(days=offset)
+            lessons = base.filter(weekday=day.isoweekday())
+            if offset == 0:
+                lessons = lessons.filter(start_time__gt=now.time())
+            lesson = lessons.first()
+            if lesson:
+                data = self.get_serializer(lesson).data
+                data["date"] = day.date().isoformat()
+                return Response(data)
+        return Response({"detail": "Keyingi dars topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
     @extend_schema(
         tags=["Dars jadvali"],
@@ -468,7 +491,7 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     )
     @action(detail=False)
     def week(self, request):
-        qs = self.get_queryset().order_by("weekday", "start_time")
+        qs = self._base().order_by("weekday", "start_time")
         return Response(self.get_serializer(qs, many=True).data)
 
 
@@ -479,46 +502,52 @@ class LessonViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     tags=["Reyting"],
     summary="Talabalar reytingi [Rol: Talaba]",
     description=(
-        "Rol: Talaba. Talabalarning o'rtacha baholari asosida reytingni "
-        "qaytaradi: talabaning o'z o'rni (my_rank) va eng yuqori natijaga ega "
-        "20 nafar talaba (top). ?scope=group parametri yuborilsa, faqat o'z "
-        "guruhi ichidagi reyting hisoblanadi."
+        "Rol: Talaba. Bahosi bor talabalarning o'rtacha baholari asosida reytingni "
+        "qaytaradi (teng ballarga bir xil o'rin beriladi): talabaning o'z o'rni "
+        "(my_rank) va eng yuqori natijaga ega 20 nafar talaba (top). "
+        "?scope=group yuborilsa, faqat o'z guruhi ichidagi reyting hisoblanadi."
     ),
+    responses={200: serializers.DictField()},
 )
 class RatingView(APIView):
     permission_classes = [HasStudentProfile]
 
     def get(self, request):
         me = request.user.student
+        scope = request.query_params.get("scope", "all")
+        if scope not in ("all", "group"):
+            raise ValidationError({"scope": "all yoki group bo'lishi kerak."})
 
         qs = (
-            Student.objects
-            .select_related("user")
-            .annotate(avg=Avg("grades__score"))
-            .order_by("-avg", "id")
+            Student.objects.select_related("user")
+            .annotate(avg=Avg("grades__score"), grades_count=Count("grades"))
+            .filter(grades_count__gt=0)  # bahosi yo'q talabalar reytingga kirmaydi
+            .order_by("-avg", "-grades_count", "id")
         )
-
-        if request.query_params.get("scope") == "group":
+        if scope == "group":
             qs = qs.filter(group=me.group)
 
-        top = []
-        my_rank = None
-
-        for i, s in enumerate(qs, start=1):
-            if s.pk == me.pk:
-                my_rank = i
-
-            if i <= 20:
-                top.append({
-                    "rank": i,
-                    "full_name": s.user.get_full_name(),
-                    "average": round(s.avg or 0, 2),
-                    "is_me": s.pk == me.pk,
-                })
+        top, my_row, prev_avg, prev_rank = [], None, None, 0
+        for position, s in enumerate(qs, start=1):
+            avg = round(s.avg, 2)
+            rank = prev_rank if avg == prev_avg else position
+            prev_avg, prev_rank = avg, rank
+            row = {
+                "rank": rank,
+                "full_name": _full_name(s.user),
+                "average": avg,
+                "is_me": s.pk == me.pk,
+            }
+            if row["is_me"]:
+                my_row = row
+            if len(top) < RATING_TOP:
+                top.append(row)
 
         return Response({
-            "my_rank": my_rank,
-            "top": top
+            "scope": scope,
+            "my_rank": my_row["rank"] if my_row else None,
+            "my_average": my_row["average"] if my_row else None,
+            "top": top,
         })
 
 
@@ -530,8 +559,8 @@ class RatingView(APIView):
         tags=["Guruh chati"],
         summary="Guruh xabarlarini olish [Rol: Talaba]",
         description=(
-            "Rol: Talaba. Talabaning o'z guruhiga tegishli chat xabarlarini "
-            "qaytaradi."
+            "Rol: Talaba. Talabaning o'z guruhiga tegishli oxirgi 100 ta chat "
+            "xabarini (eskidan yangiga) qaytaradi."
         ),
     ),
     create=extend_schema(
@@ -539,29 +568,38 @@ class RatingView(APIView):
         summary="Yangi xabar yuborish [Rol: Talaba]",
         description=(
             "Rol: Talaba. Talabaga o'z guruh chatiga yangi xabar yuborish "
-            "imkonini beradi."
+            "imkonini beradi (daqiqasiga 30 tagacha)."
         ),
     ),
 )
 class ChatViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
-    viewsets.GenericViewSet
+    viewsets.GenericViewSet,
 ):
     serializer_class = ChatMessageSerializer
     permission_classes = [HasStudentProfile]
 
+    def get_throttles(self):
+        if self.action == "create":
+            return [ChatThrottle()]
+        return super().get_throttles()
+
     def get_queryset(self):
-        return (
-            ChatMessage.objects
-            .filter(group=self.request.user.student.group)
-            .select_related("sender")
-        )
+        qs = ChatMessage.objects.filter(
+            group=self.request.user.student.group
+        ).select_related("sender")
+        if self.action == "list":
+            last_ids = list(
+                qs.order_by("-created_at").values_list("id", flat=True)[:CHAT_HISTORY_LIMIT]
+            )
+            qs = qs.filter(id__in=last_ids)
+        return qs
 
     def perform_create(self, serializer):
         serializer.save(
             sender=self.request.user,
-            group=self.request.user.student.group
+            group=self.request.user.student.group,
         )
 
 
@@ -588,23 +626,17 @@ class ChatViewSet(
     create=extend_schema(
         tags=["Maqsadlar"],
         summary="Yangi maqsad yaratish [Rol: Talaba]",
-        description=(
-            "Rol: Talaba. Talaba uchun yangi shaxsiy maqsad qo'shadi."
-        ),
+        description="Rol: Talaba. Talaba uchun yangi shaxsiy maqsad qo'shadi.",
     ),
     update=extend_schema(
         tags=["Maqsadlar"],
         summary="Maqsadni to'liq yangilash [Rol: Talaba]",
-        description=(
-            "Rol: Talaba. Tanlangan maqsad ma'lumotlarini to'liq yangilaydi."
-        ),
+        description="Rol: Talaba. Tanlangan maqsad ma'lumotlarini to'liq yangilaydi.",
     ),
     partial_update=extend_schema(
         tags=["Maqsadlar"],
         summary="Maqsadni qisman yangilash [Rol: Talaba]",
-        description=(
-            "Rol: Talaba. Tanlangan maqsadning ayrim maydonlarini o'zgartiradi."
-        ),
+        description="Rol: Talaba. Tanlangan maqsadning ayrim maydonlarini o'zgartiradi.",
     ),
     destroy=extend_schema(
         tags=["Maqsadlar"],
@@ -630,39 +662,49 @@ class GoalViewSet(viewsets.ModelViewSet):
     tags=["Qidiruv"],
     summary="Platformadan ma'lumot qidirish [Rol: Talaba]",
     description=(
-        "Rol: Talaba. Majburiy ?q=<so'z> parametri orqali talaba guruhiga "
-        "tegishli fanlar, topshiriqlar (maksimum 10 ta) va kutubxonadagi "
+        "Rol: Talaba. Majburiy ?q=<so'z> parametri (2-100 belgi) orqali talaba "
+        "guruhiga tegishli fanlar, topshiriqlar (maksimum 10 ta) va kutubxonadagi "
         "kitoblar (maksimum 10 ta) orasidan qidiruv natijalarini qaytaradi."
     ),
+    responses={200: serializers.DictField()},
 )
 class SearchView(APIView):
     permission_classes = [HasStudentProfile]
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()
-
         if not q:
             return Response(
                 {"detail": "Qidiruv so'zi (q) yuborilmagan."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not 2 <= len(q) <= 100:
+            return Response(
+                {"detail": "Qidiruv so'zi 2 dan 100 gacha belgidan iborat bo'lishi kerak."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         student = request.user.student
+        subjects = Subject.objects.filter(
+            groups=student.group, name__icontains=q
+        ).select_related("teacher__user")
 
         return Response({
-            "subjects": list(
-                Subject.objects
-                .filter(groups=student.group, name__icontains=q)
-                .values("id", "name", "teacher")
-            ),
+            "subjects": [
+                {"id": s.id, "name": s.name, "teacher": str(s.teacher) if s.teacher else None}
+                for s in subjects
+            ],
             "assignments": AssignmentSerializer(
-                Assignment.objects.filter(group=student.group, title__icontains=q)[:10],
+                Assignment.objects.filter(
+                    group=student.group, title__icontains=q
+                ).select_related("subject")[:10],
                 many=True,
-                context={"request": request}
+                context={"request": request, "submitted_ids": submitted_ids_for(student)},
             ).data,
             "books": BookSerializer(
                 Book.objects.filter(title__icontains=q)[:10],
-                many=True
+                many=True,
+                context={"request": request},
             ).data,
         })
 
@@ -679,15 +721,17 @@ class SearchView(APIView):
         tags=["E'lonlar"],
         summary="E'lonlar ro'yxati [Rol: Tizimga kirgan foydalanuvchi]",
         description=(
-            "Rol: Tizimga kirgan foydalanuvchi. Platformada joylashtirilgan "
-            "barcha e'lonlar ro'yxatini qaytaradi."
+            "Rol: Tizimga kirgan foydalanuvchi. Talaba uchun umumiy va o'z "
+            "guruhiga tegishli e'lonlarni qaytaradi."
         ),
     ),
 )
 class AnnouncementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
-    queryset = Announcement.objects.all()
     serializer_class = AnnouncementSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return visible_announcements(self.request.user)
 
 
 # ----------------------------------------------------------
@@ -732,7 +776,7 @@ class NotificationViewSet(
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
     mixins.DestroyModelMixin,
-    viewsets.GenericViewSet
+    viewsets.GenericViewSet,
 ):
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -748,10 +792,12 @@ class NotificationViewSet(
             "Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining barcha "
             "bildirishnomalarini o'qilgan (is_read=True) qiladi."
         ),
+        request=None,
+        responses={200: serializers.DictField()},
     )
     @action(detail=False, methods=["post"], url_path="read-all")
     def read_all(self, request):
-        self.get_queryset().update(is_read=True)
+        self.get_queryset().filter(is_read=False).update(is_read=True)
         return Response({"detail": "OK"})
 
     @extend_schema(
@@ -761,6 +807,7 @@ class NotificationViewSet(
             "Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining barcha "
             "o'qilgan (is_read=True) bildirishnomalarini o'chirib tashlaydi."
         ),
+        responses={200: serializers.DictField()},
     )
     @action(detail=False, methods=["delete"], url_path="clear-read")
     def clear_read(self, request):
@@ -774,6 +821,7 @@ class NotificationViewSet(
             "Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining hali "
             "o'qilmagan (is_read=False) bildirishnomalari sonini qaytaradi."
         ),
+        responses={200: serializers.DictField()},
     )
     @action(detail=False, methods=["get"], url_path="unread-count")
     def unread_count(self, request):
@@ -803,9 +851,7 @@ class BookViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         q = self.request.query_params.get("q", "").strip()
         if not q:
             return Book.objects.all()
-        return Book.objects.filter(
-            Q(title__icontains=q) | Q(author__icontains=q)
-        )
+        return Book.objects.filter(Q(title__icontains=q) | Q(author__icontains=q))
 
 
 # ----------------------------------------------------------
@@ -819,6 +865,7 @@ class BookViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             "Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining til, "
             "qorong'i rejim va bildirishnomalarga oid sozlamalarini qaytaradi."
         ),
+        responses={200: UserSettingsSerializer},
     ),
     patch=extend_schema(
         tags=["Sozlamalar"],
@@ -828,6 +875,8 @@ class BookViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             "qorong'i rejim va bildirishnoma sozlamalarini qisman o'zgartirish "
             "imkonini beradi."
         ),
+        request=UserSettingsSerializer,
+        responses={200: UserSettingsSerializer},
     ),
 )
 class SettingsView(APIView):
@@ -845,6 +894,24 @@ class SettingsView(APIView):
         return Response(s.data)
 
 
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_old_password(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError("Joriy parol noto'g'ri.")
+        return value
+
+    def validate(self, attrs):
+        if attrs["old_password"] == attrs["new_password"]:
+            raise serializers.ValidationError(
+                {"new_password": "Yangi parol eskisidan farq qilishi kerak."}
+            )
+        validate_password(attrs["new_password"], self.context["request"].user)
+        return attrs
+
+
 @extend_schema(
     tags=["Sozlamalar"],
     summary="Parolni o'zgartirish [Rol: Tizimga kirgan foydalanuvchi]",
@@ -853,36 +920,16 @@ class SettingsView(APIView):
         "tekshirib, foydalanuvchi parolini yangi parolga (new_password) "
         "o'zgartiradi."
     ),
+    request=ChangePasswordSerializer,
+    responses={200: serializers.DictField()},
 )
 class ChangePasswordView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [PasswordChangeThrottle]
 
     def post(self, request):
-        old_password = request.data.get("old_password") or ""
-        new_password = request.data.get("new_password") or ""
-
-        if not old_password or not new_password:
-            return Response(
-                {"detail": "old_password va new_password yuborilishi shart."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if not request.user.check_password(old_password):
-            return Response(
-                {"detail": "Joriy parol noto'g'ri."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            validate_password(new_password, request.user)
-        except DjangoValidationError as exc:
-            return Response(
-                {"new_password": list(exc.messages)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        request.user.set_password(new_password)
-        request.user.save()
-        update_session_auth_hash(request, request.user)
-
+        s = ChangePasswordSerializer(data=request.data, context={"request": request})
+        s.is_valid(raise_exception=True)
+        request.user.set_password(s.validated_data["new_password"])
+        request.user.save(update_fields=["password"])
         return Response({"detail": "Parol muvaffaqiyatli o'zgartirildi."})

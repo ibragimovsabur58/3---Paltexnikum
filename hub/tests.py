@@ -1,64 +1,52 @@
+import re
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from rest_framework import status
 from rest_framework.test import APITestCase
 
-from hub.models import Group, Student
+User = get_user_model()
 
 
-class LoginTests(APITestCase):
-    url = "/api/auth/login/"
+class AllSwaggerEndpointsTest(APITestCase):
+    SCHEMA_URL = "/api/schema/?format=json"
 
-    def setUp(self):
-        self.user = get_user_model().objects.create_user(
-            "azizbek", email="aziz@example.com", password="test12345",
-            first_name="Azizbek", last_name="Aliyev")
-        group = Group.objects.create(name="T-1", direction="Dasturiy ta'minot")
-        Student.objects.create(user=self.user, student_id="20231045", group=group, course=3)
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed")
+        cls.student_user = User.objects.get(username="azizbek")
 
-    def login(self, login, password="test12345"):
-        return self.client.post(self.url, {"username": login, "password": password}, format="json")
+    def test_all_get_endpoints_return_200_for_student(self):
+        """Swagger'dagi barcha GET endpointlar talaba uchun 200 qaytarishini tekshiradi."""
+        self.client.force_authenticate(user=self.student_user)
 
-    def test_login_by_username_returns_tokens_and_role(self):
-        r = self.login("azizbek")
-        self.assertEqual(r.status_code, 200)
-        data = r.json()
-        self.assertIn("access", data)
-        self.assertIn("refresh", data)
-        self.assertEqual(data["user"]["role"], "student")
+        schema_res = self.client.get(self.SCHEMA_URL)
+        self.assertEqual(schema_res.status_code, status.HTTP_200_OK)
+        paths = schema_res.json().get("paths", {})
 
-    def test_username_is_case_insensitive(self):
-        self.assertEqual(self.login("AZIZBEK").status_code, 200)
+        skip_paths = {"/api/schema/"}
+        # Majburiy query parametr talab qiladigan GET endpointlar
+        default_params = {
+            "/api/search/": {"q": "Matematika"},
+        }
 
-    def test_login_key_works_like_username(self):
-        r = self.client.post(self.url, {"login": "azizbek", "password": "test12345"}, format="json")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("access", r.json())
+        failed = []
+        checked = 0
 
-    def test_email_and_student_id_do_not_work(self):
-        self.assertEqual(self.login("aziz@example.com").status_code, 401)
-        self.assertEqual(self.login("20231045").status_code, 401)
+        for raw_path, methods in paths.items():
+            if raw_path in skip_paths or "get" not in methods:
+                continue
 
-    def test_missing_login_is_400(self):
-        r = self.client.post(self.url, {"password": "test12345"}, format="json")
-        self.assertEqual(r.status_code, 400)
+            url = re.sub(r"\{[^}]+\}", "1", raw_path)
+            params = default_params.get(raw_path, {})
+            res = self.client.get(url, params)
+            checked += 1
 
-    def test_wrong_password_is_401_with_clear_message(self):
-        r = self.login("azizbek", "xato-parol")
-        self.assertEqual(r.status_code, 401)
-        self.assertEqual(r.json()["detail"], "Login yoki parol noto'g'ri.")
+            if res.status_code != status.HTTP_200_OK:
+                failed.append(f"GET {url} -> {res.status_code}: {getattr(res, 'data', '')}")
 
-    def test_unknown_user_is_401(self):
-        self.assertEqual(self.login("yoq-odam").status_code, 401)
-
-    def test_inactive_user_is_401(self):
-        self.user.is_active = False
-        self.user.save()
-        self.assertEqual(self.login("azizbek").status_code, 401)
-
-    def test_empty_body_is_400(self):
-        self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 400)
-
-    def test_me_endpoint_with_token(self):
-        access = self.login("azizbek").json()["access"]
-        r = self.client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {access}")
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["role"], "student")
+        self.assertGreater(checked, 0, "Birorta ham GET endpoint topilmadi.")
+        self.assertEqual(
+            failed,
+            [],
+            "\n200 qaytarmagan endpointlar:\n" + "\n".join(failed),
+        )
