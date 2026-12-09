@@ -77,10 +77,20 @@ def build_tokens_for_user(user, roles):
 # ==============================================================================
 
 class LoginInputSerializer(serializers.Serializer):
-    login = serializers.CharField(required=True, allow_blank=False, write_only=True)
+    login = serializers.CharField(required=False, allow_blank=False, write_only=True)
+    username = serializers.CharField(required=False, allow_blank=False, write_only=True)
     password = serializers.CharField(
         required=True, allow_blank=False, write_only=True, trim_whitespace=False
     )
+
+    def validate(self, attrs):
+        login = attrs.get("login") or attrs.get("username")
+        if not login:
+            raise serializers.ValidationError({"login": "Login yoki username yuborilishi kerak."})
+        attrs["login"] = login.strip()
+        if not attrs["login"]:
+            raise serializers.ValidationError({"login": "Login bo'sh bo'lishi mumkin emas."})
+        return attrs
 
 
 class UserInfoSerializer(serializers.Serializer):
