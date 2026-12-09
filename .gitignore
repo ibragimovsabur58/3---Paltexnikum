@@ -50,7 +50,8 @@ db.sqlite3
 db.sqlite3-journal
 
 **/migrations/*
-!**/migrations/__init__.py
+!**/migrations/
+!**/migrations/*.py
 
 .env
 .env.local
