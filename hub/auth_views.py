@@ -1,25 +1,13 @@
 """
-Autentifikatsiya (FBV uslubida): login (faqat login + password) va rol aniqlash.
-
-settings.py ga qo'shing:
-    TIME_ZONE = "Asia/Tashkent"
-    USE_TZ = True
-    REST_FRAMEWORK = {
-        ...
-        "DEFAULT_THROTTLE_RATES": {"login": "5/min"},
-    }
+Autentifikatsiya: login (faqat login + password) va rol aniqlash.
 """
 from django.contrib.auth import authenticate, get_user_model
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import permissions, serializers, status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
-
-
-class LoginRateThrottle(AnonRateThrottle):
-    scope = "login"
 
 
 # ==============================================================================
@@ -77,20 +65,10 @@ def build_tokens_for_user(user, roles):
 # ==============================================================================
 
 class LoginInputSerializer(serializers.Serializer):
-    login = serializers.CharField(required=False, allow_blank=False, write_only=True)
-    username = serializers.CharField(required=False, allow_blank=False, write_only=True)
+    login = serializers.CharField(required=True, allow_blank=False, write_only=True)
     password = serializers.CharField(
         required=True, allow_blank=False, write_only=True, trim_whitespace=False
     )
-
-    def validate(self, attrs):
-        login = attrs.get("login") or attrs.get("username")
-        if not login:
-            raise serializers.ValidationError({"login": "Login yoki username yuborilishi kerak."})
-        attrs["login"] = login.strip()
-        if not attrs["login"]:
-            raise serializers.ValidationError({"login": "Login bo'sh bo'lishi mumkin emas."})
-        return attrs
 
 
 class UserInfoSerializer(serializers.Serializer):
@@ -110,57 +88,60 @@ class LoginResponseSerializer(serializers.Serializer):
 # VIEW'LAR
 # ==============================================================================
 
-@extend_schema(
-    tags=["Autentifikatsiya"],
-    summary="Tizimga kirish (Login) [Rol: Mehmon]",
-    description=(
-        "Rol: Mehmon (tizimga kirmagan foydalanuvchi). `login` (katta-kichik "
-        "harf farq qilmaydi) va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
-        "`access`, `refresh` tokenlar va foydalanuvchi roli "
-        "(`admin`, `teacher`, `student`) qaytadi. Login yoki parol xato bo'lsa "
-        "401, maydon bo'sh bo'lsa 400."
-    ),
-    request=LoginInputSerializer,
-    responses={
-        200: LoginResponseSerializer,
-        400: OpenApiResponse(description="Maydonlar to'ldirilmagan"),
-        401: OpenApiResponse(description="Login yoki parol noto'g'ri"),
-        429: OpenApiResponse(description="So'rovlar soni oshib ketdi"),
-    },
-)
-@api_view(["POST"])
-@permission_classes([permissions.AllowAny])
-@throttle_classes([LoginRateThrottle])
-def login_view(request):
+class LoginApi(APIView):
     """POST /api/auth/login/ — login + password orqali token olish."""
-    serializer = LoginInputSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
+    permission_classes = [permissions.AllowAny]
+    # Muhim: login so'rovida Authorization sarlavhasi tekshirilmasin. Aks holda
+    # eski/yaroqsiz token yuborilsa, login ham 401 ("User not found") qaytaradi.
+    authentication_classes = []
+    serializer_class = LoginInputSerializer
 
-    raw_login = serializer.validated_data["login"]
-    password = serializer.validated_data["password"]
-
-    User = get_user_model()
-    user_obj = find_user_by_login(raw_login)
-    username = user_obj.get_username() if user_obj else raw_login
-
-    # Faol bo'lmagan foydalanuvchi uchun ham authenticate() None qaytaradi
-    user = authenticate(request, **{User.USERNAME_FIELD: username, "password": password})
-    if user is None:
-        return Response(
-            {"detail": "Login yoki parol noto'g'ri."},
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
-
-    roles = get_roles(user)
-    tokens = build_tokens_for_user(user, roles)
-    return Response(
-        {
-            "access": tokens["access"],
-            "refresh": tokens["refresh"],
-            "user": user_payload(user, roles),
+    @extend_schema(
+        tags=["Autentifikatsiya"],
+        summary="Tizimga kirish (Login) [Rol: Mehmon]",
+        description=(
+            "Rol: Mehmon (tizimga kirmagan foydalanuvchi). `login` (katta-kichik "
+            "harf farq qilmaydi) va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
+            "`access`, `refresh` tokenlar va foydalanuvchi roli "
+            "(`admin`, `teacher`, `student`) qaytadi. Login yoki parol xato bo'lsa "
+            "401, maydon bo'sh bo'lsa 400."
+        ),
+        request=LoginInputSerializer,
+        responses={
+            200: LoginResponseSerializer,
+            400: OpenApiResponse(description="Maydonlar to'ldirilmagan"),
+            401: OpenApiResponse(description="Login yoki parol noto'g'ri"),
         },
-        status=status.HTTP_200_OK,
     )
+    def post(self, request):
+        serializer = LoginInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        raw_login = serializer.validated_data["login"]
+        password = serializer.validated_data["password"]
+
+        User = get_user_model()
+        user_obj = find_user_by_login(raw_login)
+        username = user_obj.get_username() if user_obj else raw_login
+
+        # Faol bo'lmagan foydalanuvchi uchun ham authenticate() None qaytaradi
+        user = authenticate(request, **{User.USERNAME_FIELD: username, "password": password})
+        if user is None:
+            return Response(
+                {"detail": "Login yoki parol noto'g'ri."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        roles = get_roles(user)
+        tokens = build_tokens_for_user(user, roles)
+        return Response(
+            {
+                "access": tokens["access"],
+                "refresh": tokens["refresh"],
+                "user": user_payload(user, roles),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(

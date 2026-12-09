@@ -18,7 +18,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .auth_views import login_view, role_view
+from .auth_views import LoginApi, role_view
 from .views import (
     AnnouncementViewSet, AssignmentViewSet, AttendanceViewSet, BookViewSet,
     ChangePasswordView, ChatViewSet, DashboardView, GoalViewSet, GradeViewSet,
@@ -39,7 +39,7 @@ router.register("books", BookViewSet, basename="books")
 
 urlpatterns = [
     # Autentifikatsiya
-    path("auth/login/", login_view, name="login"),
+    path("auth/login/", LoginApi.as_view(), name="token_obtain_pair"),
     path("auth/me/", role_view, name="me-role"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     # Talaba
