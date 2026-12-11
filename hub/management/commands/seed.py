@@ -7,6 +7,7 @@ Joylashuvi:  hub/management/commands/seed.py
 Ishlatish:   python manage.py seed
 Talaba:      azizbek / test12345
 O'qituvchi:  teacher1 / test12345   (Matematika, Karimov A.)
+Admin:       admin2 / test12345
 Qayta ishga tushirsa ham takrorlanmaydi (demo ma'lumotlar tozalanib, qayta yaratiladi).
 """
 import random
@@ -24,6 +25,7 @@ from hub.models import (
 
 User = get_user_model()
 PASSWORD = "test12345"
+ADMIN_USERNAME = "admin2"
 
 TEACHERS = [  # (fan, familiya, ism)
     ("Matematika", "Karimov", "A."),
@@ -33,7 +35,7 @@ TEACHERS = [  # (fan, familiya, ism)
     ("Ma'lumotlar bazasi", "Qodirov", "S."),
 ]
 DEMO_USERNAMES = (
-    ["azizbek"]
+    ["azizbek", ADMIN_USERNAME]
     + [f"demo{n}" for n in range(1, 5)]
     + [f"teacher{n}" for n in range(1, len(TEACHERS) + 1)]
 )
@@ -57,6 +59,21 @@ class Command(BaseCommand):
         Announcement.objects.filter(title__in=[
             "Ertaga Fizika BSB bo'lib o'tadi", "Kutubxona yangi kitoblar oldi",
         ]).delete()
+
+        # --- Qo'shimcha admin foydalanuvchi ---
+        admin_kwargs = {
+            "first_name": "Admin",
+            "last_name": "Ikkinchi",
+            "email": "admin2@example.com",
+        }
+        if any(f.name == "role" for f in User._meta.get_fields()):
+            admin_kwargs["role"] = "admin"
+
+        User.objects.create_superuser(
+            ADMIN_USERNAME,
+            password=PASSWORD,
+            **admin_kwargs,
+        )
 
         # --- O'qituvchilar va fanlar ---
         subjects = {}
@@ -145,5 +162,5 @@ class Command(BaseCommand):
                 Grade.objects.create(student=st, subject=subj, score=random.choice([3, 4, 4, 5, 5]))
 
         self.stdout.write(self.style.SUCCESS(
-            f"Tayyor! Talaba: azizbek | O'qituvchi: teacher1 | Parol: {PASSWORD}"
+            f"Tayyor! Talaba: azizbek | O'qituvchi: teacher1 | Admin: {ADMIN_USERNAME} | Parol: {PASSWORD}"
         ))

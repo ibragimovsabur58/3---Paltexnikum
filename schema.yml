@@ -1,0 +1,2201 @@
+openapi: 3.0.3
+info:
+  title: 3-Politexnikum Student Hub API
+  version: 1.0.0
+paths:
+  /api/admin/groups/:
+    get:
+      operationId: api_admin_groups_retrieve
+      description: GET / POST /api/admin/groups/
+      summary: Guruhlar ro'yxati va yaratish
+      tags:
+      - Admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+    post:
+      operationId: api_admin_groups_create
+      description: GET / POST /api/admin/groups/
+      summary: Guruhlar ro'yxati va yaratish
+      tags:
+      - Admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/admin/users/:
+    get:
+      operationId: api_admin_users_retrieve
+      description: |-
+        GET  /api/admin/users/?role=student|teacher|admin&search=...
+        POST /api/admin/users/ -> {"username": "...", "password": "...", "first_name": "...", "last_name": "...", "role": "student|teacher|admin", ...}
+      summary: Foydalanuvchilar ro'yxati va yaratish
+      tags:
+      - Admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+    post:
+      operationId: api_admin_users_create
+      description: |-
+        GET  /api/admin/users/?role=student|teacher|admin&search=...
+        POST /api/admin/users/ -> {"username": "...", "password": "...", "first_name": "...", "last_name": "...", "role": "student|teacher|admin", ...}
+      summary: Foydalanuvchilar ro'yxati va yaratish
+      tags:
+      - Admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/admin/users/{id}/:
+    patch:
+      operationId: api_admin_users_partial_update
+      description: GET / PATCH / DELETE /api/admin/users/<int:pk>/
+      summary: Foydalanuvchini tahrirlash va o'chirish
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '204':
+          description: No response body
+    delete:
+      operationId: api_admin_users_destroy
+      description: GET / PATCH / DELETE /api/admin/users/<int:pk>/
+      summary: Foydalanuvchini tahrirlash va o'chirish
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Admin
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+        '204':
+          description: No response body
+  /api/announcements/:
+    get:
+      operationId: api_announcements_list
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Talaba uchun umumiy va o''z
+        guruhiga tegishli e''lonlarni qaytaradi.'
+      summary: 'E''lonlar ro''yxati [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - E'lonlar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAnnouncementList'
+          description: ''
+  /api/assignments/:
+    get:
+      operationId: api_assignments_list
+      description: 'Rol: Talaba. Talabaning guruhiga biriktirilgan barcha topshiriqlarni
+        qaytaradi.'
+      summary: 'Topshiriqlar ro''yxati [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Topshiriqlar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAssignmentList'
+          description: ''
+  /api/assignments/{id}/:
+    get:
+      operationId: api_assignments_retrieve
+      description: 'Rol: Talaba. Tanlangan topshiriqning batafsil ma''lumotlarini
+        qaytaradi.'
+      summary: 'Bitta topshiriq haqida ma''lumot [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Topshiriqlar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+          description: ''
+  /api/assignments/{id}/submit/:
+    post:
+      operationId: api_assignments_submit_create
+      description: 'Rol: Talaba. Talaba tanlangan topshiriq uchun fayl (file) yoki
+        izoh (comment) yuborishi mumkin (kamida bittasi bo''lishi shart). Oldin yuborilgan
+        bo''lsa yangilanadi, aks holda yangi yozuv yaratiladi. Baholangan topshiriqni
+        qayta yuborib bo''lmaydi.'
+      summary: 'Topshiriqni yuborish [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Topshiriqlar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Submission'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Submission'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Submission'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+          description: ''
+  /api/attendance/:
+    get:
+      operationId: api_attendance_list
+      description: 'Rol: Talaba. Talabaning barcha davomat yozuvlarini fanlar kesimida
+        qaytaradi (kelgan, kelmagan va kechikkan kunlar).'
+      summary: 'Davomatlar ro''yxati [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Davomat
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendanceList'
+          description: ''
+  /api/attendance/by-subject/:
+    get:
+      operationId: api_attendance_by_subject_retrieve
+      description: 'Rol: Talaba. Talabaning davomat ko''rsatkichlarini har bir fan
+        bo''yicha alohida hisoblab qaytaradi.'
+      summary: 'Davomat fanlar kesimida [Rol: Talaba]'
+      tags:
+      - Davomat
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/attendance/calendar/:
+    get:
+      operationId: api_attendance_calendar_retrieve
+      description: 'Rol: Talaba. Talabaning davomat yozuvlarini kalendar tartibida
+        (sana bo''yicha) qaytaradi.'
+      summary: 'Davomat kalendari [Rol: Talaba]'
+      tags:
+      - Davomat
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attendance'
+          description: ''
+  /api/attendance/summary/:
+    get:
+      operationId: api_attendance_summary_retrieve
+      description: 'Rol: Talaba. Talabaning umumiy davomat foizi, kelgan kunlar, qoldirilgan
+        kunlar va kechikishlar sonini qaytaradi.'
+      summary: 'Davomat statistikasi [Rol: Talaba]'
+      tags:
+      - Davomat
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/auth/login/:
+    post:
+      operationId: api_auth_login_create
+      description: 'Rol: Mehmon. `login` va `password` yuboriladi. Muvaffaqiyatli
+        bo''lsa `access`, `refresh` tokenlar va foydalanuvchi roli (`admin`, `teacher`,
+        `student`) qaytadi.'
+      summary: 'Tizimga kirish (Login) [Rol: Mehmon]'
+      tags:
+      - Autentifikatsiya
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+          description: ''
+        '400':
+          description: Maydonlar to'ldirilmagan
+        '401':
+          description: Login yoki parol noto'g'ri
+  /api/auth/me/:
+    get:
+      operationId: api_auth_me_retrieve
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username
+        va roli.'
+      summary: 'Men kimman? (rolni aniqlash) [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Autentifikatsiya
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfo'
+          description: ''
+  /api/auth/refresh/:
+    post:
+      operationId: api_auth_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/books/:
+    get:
+      operationId: api_books_list
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Kutubxonadagi kitoblar ro''yxatini
+        qaytaradi. Ixtiyoriy ?q=<matn> parametri orqali kitob nomi yoki muallifi bo''yicha
+        qidirish mumkin.'
+      summary: 'Kitoblar ro''yxati [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Kutubxona
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBookList'
+          description: ''
+  /api/chat/:
+    get:
+      operationId: api_chat_list
+      description: 'Rol: Talaba. Talabaning o''z guruhiga tegishli oxirgi 100 ta chat
+        xabarini (eskidan yangiga) qaytaradi.'
+      summary: 'Guruh xabarlarini olish [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Guruh chati
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedChatMessageList'
+          description: ''
+    post:
+      operationId: api_chat_create
+      description: 'Rol: Talaba. Talabaga o''z guruh chatiga yangi xabar yuborish
+        imkonini beradi (daqiqasiga 30 tagacha).'
+      summary: 'Yangi xabar yuborish [Rol: Talaba]'
+      tags:
+      - Guruh chati
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatMessage'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChatMessage'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChatMessage'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+          description: ''
+  /api/dashboard/:
+    get:
+      operationId: api_dashboard_retrieve
+      description: 'Rol: Talaba. Talabaning bosh sahifasi uchun kerakli barcha ma''lumotlarni
+        qaytaradi: salomlashuv, profil ma''lumotlari, umumiy statistika (davomat foizi,
+        o''rtacha baho, fanlar soni, bajarilmagan topshiriqlar soni), davomat xulosasi,
+        so''nggi 5 ta baho, yaqinlashayotgan 4 ta topshiriq va so''nggi 3 ta e''lon.'
+      summary: 'Bosh sahifa ma''lumotlari [Rol: Talaba]'
+      tags:
+      - Bosh sahifa
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/goals/:
+    get:
+      operationId: api_goals_list
+      description: 'Rol: Talaba. Talabaning o''ziga tegishli barcha shaxsiy maqsadlarini
+        qaytaradi.'
+      summary: 'Maqsadlar ro''yxati [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Maqsadlar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedGoalList'
+          description: ''
+    post:
+      operationId: api_goals_create
+      description: 'Rol: Talaba. Talaba uchun yangi shaxsiy maqsad qo''shadi.'
+      summary: 'Yangi maqsad yaratish [Rol: Talaba]'
+      tags:
+      - Maqsadlar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Goal'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Goal'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Goal'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+          description: ''
+  /api/goals/{id}/:
+    get:
+      operationId: api_goals_retrieve
+      description: 'Rol: Talaba. Tanlangan maqsadning batafsil ma''lumotlarini qaytaradi.'
+      summary: 'Bitta maqsad haqida ma''lumot [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Maqsadlar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+          description: ''
+    put:
+      operationId: api_goals_update
+      description: 'Rol: Talaba. Tanlangan maqsad ma''lumotlarini to''liq yangilaydi.'
+      summary: 'Maqsadni to''liq yangilash [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Maqsadlar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Goal'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Goal'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Goal'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+          description: ''
+    patch:
+      operationId: api_goals_partial_update
+      description: 'Rol: Talaba. Tanlangan maqsadning ayrim maydonlarini o''zgartiradi.'
+      summary: 'Maqsadni qisman yangilash [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Maqsadlar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedGoal'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedGoal'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedGoal'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+          description: ''
+    delete:
+      operationId: api_goals_destroy
+      description: 'Rol: Talaba. Tanlangan maqsadni o''chiradi.'
+      summary: 'Maqsadni o''chirish [Rol: Talaba]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Maqsadlar
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/grades/:
+    get:
+      operationId: api_grades_list
+      description: 'Rol: Talaba. Talabaning barcha fanlardan olgan baholarini qaytaradi.
+        Ixtiyoriy ?subject=<id> parametri orqali ma''lum bir fan baholarini filtrlash
+        mumkin.'
+      summary: 'Baholar ro''yxati [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Baholar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedGradeList'
+          description: ''
+  /api/me/:
+    get:
+      operationId: api_me_retrieve
+      description: 'Rol: Talaba. Tizimga kirgan talabaning shaxsiy ma''lumotlarini
+        (ism-familiya, guruh va boshqa profil maydonlari) qaytaradi.'
+      summary: 'Profil ma''lumotlarini olish [Rol: Talaba]'
+      tags:
+      - Profil
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Student'
+          description: ''
+    patch:
+      operationId: api_me_partial_update
+      description: 'Rol: Talaba. Talabaga o''z profilidagi ruxsat etilgan shaxsiy
+        ma''lumotlarni qisman o''zgartirish imkonini beradi.'
+      summary: 'Profilni yangilash [Rol: Talaba]'
+      tags:
+      - Profil
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProfileUpdate'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Student'
+          description: ''
+  /api/notifications/:
+    get:
+      operationId: api_notifications_list
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Tizimga kirgan foydalanuvchining
+        o''z bildirishnomalarini qaytaradi.'
+      summary: 'Bildirishnomalar ro''yxati [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationList'
+          description: ''
+  /api/notifications/{id}/:
+    get:
+      operationId: api_notifications_retrieve
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Tanlangan bitta bildirishnomaning
+        batafsil ma''lumotlarini qaytaradi.'
+      summary: 'Bitta bildirishnoma [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+          description: ''
+    patch:
+      operationId: api_notifications_partial_update
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Tanlangan bildirishnoma ma''lumotlarini
+        (masalan, o''qilganlik holatini) qisman yangilaydi.'
+      summary: 'Bildirishnomani yangilash [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Bildirishnomalar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedNotification'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedNotification'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedNotification'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+          description: ''
+    delete:
+      operationId: api_notifications_destroy
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Tanlangan bildirishnomani o''chiradi.'
+      summary: 'Bildirishnomani o''chirish [Rol: Tizimga kirgan foydalanuvchi]'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/notifications/clear-read/:
+    delete:
+      operationId: api_notifications_clear_read_destroy
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining barcha o''qilgan
+        (is_read=True) bildirishnomalarini o''chirib tashlaydi.'
+      summary: 'O''qilgan bildirishnomalarni o''chirish [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/notifications/read-all/:
+    post:
+      operationId: api_notifications_read_all_create
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining barcha bildirishnomalarini
+        o''qilgan (is_read=True) qiladi.'
+      summary: 'Barcha bildirishnomalarni o''qilgan deb belgilash [Rol: Tizimga kirgan
+        foydalanuvchi]'
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/notifications/unread-count/:
+    get:
+      operationId: api_notifications_unread_count_retrieve
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining hali o''qilmagan
+        (is_read=False) bildirishnomalari sonini qaytaradi.'
+      summary: 'O''qilmagan bildirishnomalar soni [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Bildirishnomalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/rating/:
+    get:
+      operationId: api_rating_retrieve
+      description: 'Rol: Talaba. Bahosi bor talabalarning o''rtacha baholari asosida
+        reytingni qaytaradi (teng ballarga bir xil o''rin beriladi): talabaning o''z
+        o''rni (my_rank) va eng yuqori natijaga ega 20 nafar talaba (top). ?scope=group
+        yuborilsa, faqat o''z guruhi ichidagi reyting hisoblanadi.'
+      summary: 'Talabalar reytingi [Rol: Talaba]'
+      tags:
+      - Reyting
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/schedule/:
+    get:
+      operationId: api_schedule_list
+      description: 'Rol: Talaba. Talabaning guruhiga tegishli dars jadvalini qaytaradi.
+        Ixtiyoriy ?weekday=<kun> parametri orqali hafta kuni bo''yicha filtrlash mumkin.'
+      summary: 'Dars jadvali [Rol: Talaba]'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Dars jadvali
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedLessonList'
+          description: ''
+  /api/schedule/next/:
+    get:
+      operationId: api_schedule_next_retrieve
+      description: 'Rol: Talaba. Hozirgi vaqtdan boshlab kelgusi 8 kun ichidagi eng
+        birinchi navbatdagi darsni (sanasi bilan birga) qaytaradi.'
+      summary: 'Keyingi dars [Rol: Talaba]'
+      tags:
+      - Dars jadvali
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+          description: ''
+  /api/schedule/today/:
+    get:
+      operationId: api_schedule_today_retrieve
+      description: 'Rol: Talaba. Talabaning bugungi kun uchun belgilangan darslarini
+        qaytaradi.'
+      summary: 'Bugungi darslar [Rol: Talaba]'
+      tags:
+      - Dars jadvali
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+          description: ''
+  /api/schedule/week/:
+    get:
+      operationId: api_schedule_week_retrieve
+      description: 'Rol: Talaba. Talabaning to''liq haftalik dars jadvalini hafta
+        kuni va boshlanish vaqti bo''yicha tartiblab qaytaradi.'
+      summary: 'Haftalik dars jadvali [Rol: Talaba]'
+      tags:
+      - Dars jadvali
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+          description: ''
+  /api/schema/:
+    get:
+      operationId: api_schema_retrieve
+      description: |-
+        OpenApi3 schema for this API. Format can be selected via content negotiation.
+
+        - YAML: application/vnd.oai.openapi
+        - JSON: application/vnd.oai.openapi+json
+      parameters:
+      - in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - json
+          - yaml
+      - in: query
+        name: lang
+        schema:
+          type: string
+          enum:
+          - af
+          - ar
+          - ar-dz
+          - ast
+          - az
+          - be
+          - bg
+          - bn
+          - br
+          - bs
+          - ca
+          - ckb
+          - cs
+          - cy
+          - da
+          - de
+          - dsb
+          - el
+          - en
+          - en-au
+          - en-gb
+          - eo
+          - es
+          - es-ar
+          - es-co
+          - es-mx
+          - es-ni
+          - es-ve
+          - et
+          - eu
+          - fa
+          - fi
+          - fr
+          - fy
+          - ga
+          - gd
+          - gl
+          - he
+          - hi
+          - hr
+          - hsb
+          - ht
+          - hu
+          - hy
+          - ia
+          - id
+          - ig
+          - io
+          - is
+          - it
+          - ja
+          - ka
+          - kab
+          - kk
+          - km
+          - kn
+          - ko
+          - ky
+          - lb
+          - lt
+          - lv
+          - mk
+          - ml
+          - mn
+          - mr
+          - ms
+          - my
+          - nb
+          - ne
+          - nl
+          - nn
+          - os
+          - pa
+          - pl
+          - pt
+          - pt-br
+          - ro
+          - ru
+          - sk
+          - sl
+          - sq
+          - sr
+          - sr-latn
+          - sv
+          - sw
+          - ta
+          - te
+          - tg
+          - th
+          - tk
+          - tr
+          - tt
+          - udm
+          - ug
+          - uk
+          - ur
+          - uz
+          - vi
+          - zh-hans
+          - zh-hant
+      tags:
+      - api
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/vnd.oai.openapi:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/yaml:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/vnd.oai.openapi+json:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/search/:
+    get:
+      operationId: api_search_retrieve
+      description: 'Rol: Talaba. Majburiy ?q=<so''z> parametri (2-100 belgi) orqali
+        talaba guruhiga tegishli fanlar, topshiriqlar (maksimum 10 ta) va kutubxonadagi
+        kitoblar (maksimum 10 ta) orasidan qidiruv natijalarini qaytaradi.'
+      summary: 'Platformadan ma''lumot qidirish [Rol: Talaba]'
+      tags:
+      - Qidiruv
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/settings/:
+    get:
+      operationId: api_settings_retrieve
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchining til, qorong''i
+        rejim va bildirishnomalarga oid sozlamalarini qaytaradi.'
+      summary: 'Foydalanuvchi sozlamalarini olish [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Sozlamalar
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSettings'
+          description: ''
+    patch:
+      operationId: api_settings_partial_update
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Foydalanuvchiga til, qorong''i
+        rejim va bildirishnoma sozlamalarini qisman o''zgartirish imkonini beradi.'
+      summary: 'Sozlamalarni yangilash [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Sozlamalar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettings'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettings'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettings'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSettings'
+          description: ''
+  /api/settings/change-password/:
+    post:
+      operationId: api_settings_change_password_create
+      description: 'Rol: Tizimga kirgan foydalanuvchi. Joriy parolni (old_password)
+        tekshirib, foydalanuvchi parolini yangi parolga (new_password) o''zgartiradi.'
+      summary: 'Parolni o''zgartirish [Rol: Tizimga kirgan foydalanuvchi]'
+      tags:
+      - Sozlamalar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/submissions/{id}/grade/:
+    patch:
+      operationId: api_submissions_grade_partial_update
+      description: 'PATCH /api/submissions/<id>/grade/ -> {"score": 5, "teacher_comment":
+        "Yaxshi"}'
+      summary: Topshiriqqa baho qo'yish
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - O'qituvchi
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+  /api/teacher/attendance/:
+    get:
+      operationId: api_teacher_attendance_retrieve
+      description: |-
+        GET  /api/teacher/attendance/?group=<id>&subject=<id>&date=YYYY-MM-DD
+        POST /api/teacher/attendance/ -> {"subject": 1, "date": "2026-12-10", "records": [{"student": 1, "status": "present"}]}
+      summary: Davomatni ko'rish va belgilash
+      tags:
+      - O'qituvchi
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+    post:
+      operationId: api_teacher_attendance_create
+      description: |-
+        GET  /api/teacher/attendance/?group=<id>&subject=<id>&date=YYYY-MM-DD
+        POST /api/teacher/attendance/ -> {"subject": 1, "date": "2026-12-10", "records": [{"student": 1, "status": "present"}]}
+      summary: Davomatni ko'rish va belgilash
+      tags:
+      - O'qituvchi
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+              description: Unspecified request body
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: Unspecified response body
+          description: ''
+components:
+  schemas:
+    Announcement:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        text:
+          type: string
+        group:
+          type: integer
+          nullable: true
+          description: Bo'sh qoldirilsa, hamma ko'radi
+        group_name:
+          type: string
+          readOnly: true
+        author_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - author_name
+      - created_at
+      - group_name
+      - id
+      - title
+    Assignment:
+      type: object
+      description: |-
+        View'da N+1 ni oldini olish uchun context ga topshirilgan vazifalar ID larini bering:
+            ids = set(Submission.objects.filter(student=student).values_list("assignment_id", flat=True))
+            AssignmentSerializer(qs, many=True, context={"request": request, "submitted_ids": ids})
+        queryset: Assignment.objects.select_related("subject")
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        subject:
+          type: string
+          readOnly: true
+        kind:
+          $ref: '#/components/schemas/KindEnum'
+        kind_display:
+          type: string
+          readOnly: true
+        due_date:
+          type: string
+          format: date
+        days_left:
+          type: string
+          readOnly: true
+        submitted:
+          type: string
+          readOnly: true
+      required:
+      - days_left
+      - due_date
+      - id
+      - kind
+      - kind_display
+      - subject
+      - submitted
+      - title
+    Attendance:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        subject:
+          type: string
+          readOnly: true
+        date:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        status_display:
+          type: string
+          readOnly: true
+      required:
+      - date
+      - id
+      - status
+      - status_display
+      - subject
+    Book:
+      type: object
+      description: 'To''liq fayl URL uchun serializer''ga context={"request": request}
+        bering.'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        author:
+          type: string
+          maxLength: 150
+        file:
+          type: string
+          format: uri
+          pattern: (?:pdf|epub|doc|docx)$
+      required:
+      - file
+      - id
+      - title
+    CategoryEnum:
+      enum:
+      - info
+      - grade
+      - assignment
+      - attendance
+      - system
+      type: string
+      description: |-
+        * `info` - Umumiy
+        * `grade` - Baho
+        * `assignment` - Vazifa
+        * `attendance` - Davomat
+        * `system` - Tizim
+    ChangePassword:
+      type: object
+      properties:
+        old_password:
+          type: string
+          writeOnly: true
+        new_password:
+          type: string
+          writeOnly: true
+      required:
+      - new_password
+      - old_password
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        sender_name:
+          type: string
+          readOnly: true
+        is_mine:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          maxLength: 2000
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - is_mine
+      - sender_name
+      - text
+    Goal:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        is_done:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - title
+    Grade:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        subject:
+          type: string
+          readOnly: true
+        score:
+          type: integer
+          maximum: 5
+          minimum: 1
+        date:
+          type: string
+          format: date
+      required:
+      - id
+      - score
+      - subject
+    KindEnum:
+      enum:
+      - control
+      - practice
+      - test
+      - bsb
+      type: string
+      description: |-
+        * `control` - Nazorat ishi
+        * `practice` - Amaliy ish
+        * `test` - Test
+        * `bsb` - BSB
+    LanguageEnum:
+      enum:
+      - uz
+      - ru
+      - en
+      type: string
+      description: |-
+        * `uz` - O'zbekcha
+        * `ru` - Русский
+        * `en` - English
+    Lesson:
+      type: object
+      description: 'queryset: Lesson.objects.select_related("subject__teacher__user")'
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        subject:
+          type: string
+          readOnly: true
+        teacher:
+          type: string
+          readOnly: true
+        weekday:
+          allOf:
+          - $ref: '#/components/schemas/WeekdayEnum'
+          minimum: 0
+          maximum: 9223372036854775807
+        weekday_name:
+          type: string
+          readOnly: true
+        start_time:
+          type: string
+          format: time
+        end_time:
+          type: string
+          format: time
+        room:
+          type: string
+          maxLength: 20
+      required:
+      - end_time
+      - id
+      - start_time
+      - subject
+      - teacher
+      - weekday
+      - weekday_name
+    LoginInput:
+      type: object
+      properties:
+        login:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - login
+      - password
+    LoginResponse:
+      type: object
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserInfo'
+      required:
+      - access
+      - refresh
+      - user
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
+        category_display:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        is_read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - category
+      - category_display
+      - created_at
+      - id
+      - text
+      - title
+    PaginatedAnnouncementList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Announcement'
+    PaginatedAssignmentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assignment'
+    PaginatedAttendanceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attendance'
+    PaginatedBookList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Book'
+    PaginatedChatMessageList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+    PaginatedGoalList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Goal'
+    PaginatedGradeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Grade'
+    PaginatedLessonList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lesson'
+    PaginatedNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+    PatchedGoal:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        is_done:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedNotification:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
+        category_display:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        is_read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedProfileUpdate:
+      type: object
+      description: Profilni tahrirlash
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        avatar:
+          type: string
+          format: uri
+          nullable: true
+    PatchedUserSettings:
+      type: object
+      properties:
+        language:
+          $ref: '#/components/schemas/LanguageEnum'
+        dark_mode:
+          type: boolean
+        notifications_enabled:
+          type: boolean
+        email_notifications:
+          type: boolean
+        deadline_reminders:
+          type: boolean
+        grade_notifications:
+          type: boolean
+    StatusEnum:
+      enum:
+      - present
+      - absent
+      - late
+      type: string
+      description: |-
+        * `present` - Keldi
+        * `absent` - Qoldirilgan
+        * `late` - Kechikish
+    Student:
+      type: object
+      description: Ro'yxatlarda select_related("user", "group") ishlating.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        full_name:
+          type: string
+          readOnly: true
+        student_id:
+          type: string
+          readOnly: true
+        group:
+          type: string
+          readOnly: true
+        direction:
+          type: string
+          readOnly: true
+        course:
+          type: integer
+          readOnly: true
+        avatar:
+          type: string
+          format: uri
+          nullable: true
+      required:
+      - course
+      - direction
+      - full_name
+      - group
+      - id
+      - student_id
+    Submission:
+      type: object
+      description: assignment va student view'da perform_create(serializer.save(assignment=...,
+        student=...)) orqali beriladi.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        assignment:
+          type: integer
+          readOnly: true
+        file:
+          type: string
+          format: uri
+          nullable: true
+          pattern: (?:pdf|doc|docx|zip|png|jpg|jpeg|txt)$
+        comment:
+          type: string
+        submitted_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_late:
+          type: boolean
+          readOnly: true
+        score:
+          type: integer
+          readOnly: true
+          nullable: true
+        teacher_comment:
+          type: string
+          readOnly: true
+      required:
+      - assignment
+      - id
+      - is_late
+      - score
+      - submitted_at
+      - teacher_comment
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          writeOnly: true
+      required:
+      - access
+      - refresh
+    UserInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: string
+      required:
+      - id
+      - role
+      - roles
+      - username
+    UserSettings:
+      type: object
+      properties:
+        language:
+          $ref: '#/components/schemas/LanguageEnum'
+        dark_mode:
+          type: boolean
+        notifications_enabled:
+          type: boolean
+        email_notifications:
+          type: boolean
+        deadline_reminders:
+          type: boolean
+        grade_notifications:
+          type: boolean
+    WeekdayEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      type: integer
+      description: |-
+        * `1` - Dushanba
+        * `2` - Seshanba
+        * `3` - Chorshanba
+        * `4` - Payshanba
+        * `5` - Juma
+        * `6` - Shanba
+        * `7` - Yakshanba
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

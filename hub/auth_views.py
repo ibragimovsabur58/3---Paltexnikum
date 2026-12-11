@@ -1,21 +1,14 @@
-"""
-Autentifikatsiya: login (faqat login + password) va rol aniqlash.
-"""
 from django.contrib.auth import authenticate, get_user_model
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 
-# ==============================================================================
-# YORDAMCHI FUNKSIYALAR
-# ==============================================================================
-
 def _has_related_profile(user, attr_name):
-    """Foydalanuvchida bog'langan profil (teacher yoki student) borligini tekshiradi."""
     return getattr(user, attr_name, None) is not None
 
 
@@ -50,7 +43,7 @@ def find_user_by_login(login_input):
 
 
 def build_tokens_for_user(user, roles):
-    """Access va refresh JWT tokenlarni yaratadi (payload'ga role yozadi)."""
+    """Access va refresh JWT tokenlarni yaratadi."""
     refresh = RefreshToken.for_user(user)
     if roles:
         refresh["role"] = roles[0]
@@ -59,10 +52,6 @@ def build_tokens_for_user(user, roles):
         "access": str(refresh.access_token),
     }
 
-
-# ==============================================================================
-# SERIALIZERLAR
-# ==============================================================================
 
 class LoginInputSerializer(serializers.Serializer):
     login = serializers.CharField(required=True, allow_blank=False, write_only=True)
@@ -84,15 +73,10 @@ class LoginResponseSerializer(serializers.Serializer):
     user = UserInfoSerializer()
 
 
-# ==============================================================================
-# VIEW'LAR
-# ==============================================================================
-
 class LoginApi(APIView):
-    """POST /api/auth/login/ — login + password orqali token olish."""
+    """POST /api/auth/login/ - login + password orqali token olish."""
+
     permission_classes = [permissions.AllowAny]
-    # Muhim: login so'rovida Authorization sarlavhasi tekshirilmasin. Aks holda
-    # eski/yaroqsiz token yuborilsa, login ham 401 ("User not found") qaytaradi.
     authentication_classes = []
     serializer_class = LoginInputSerializer
 
@@ -100,11 +84,8 @@ class LoginApi(APIView):
         tags=["Autentifikatsiya"],
         summary="Tizimga kirish (Login) [Rol: Mehmon]",
         description=(
-            "Rol: Mehmon (tizimga kirmagan foydalanuvchi). `login` (katta-kichik "
-            "harf farq qilmaydi) va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
-            "`access`, `refresh` tokenlar va foydalanuvchi roli "
-            "(`admin`, `teacher`, `student`) qaytadi. Login yoki parol xato bo'lsa "
-            "401, maydon bo'sh bo'lsa 400."
+            "Rol: Mehmon. `login` va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
+            "`access`, `refresh` tokenlar va foydalanuvchi roli (`admin`, `teacher`, `student`) qaytadi."
         ),
         request=LoginInputSerializer,
         responses={
@@ -117,20 +98,16 @@ class LoginApi(APIView):
         serializer = LoginInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        raw_login = serializer.validated_data["login"]
+        raw_login = serializer.validated_data["login"].strip()
         password = serializer.validated_data["password"]
 
         User = get_user_model()
         user_obj = find_user_by_login(raw_login)
         username = user_obj.get_username() if user_obj else raw_login
 
-        # Faol bo'lmagan foydalanuvchi uchun ham authenticate() None qaytaradi
         user = authenticate(request, **{User.USERNAME_FIELD: username, "password": password})
         if user is None:
-            return Response(
-                {"detail": "Login yoki parol noto'g'ri."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            raise AuthenticationFailed("Login yoki parol noto'g'ri.")
 
         roles = get_roles(user)
         tokens = build_tokens_for_user(user, roles)
@@ -147,14 +124,11 @@ class LoginApi(APIView):
 @extend_schema(
     tags=["Autentifikatsiya"],
     summary="Men kimman? (rolni aniqlash) [Rol: Tizimga kirgan foydalanuvchi]",
-    description=(
-        "Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username va "
-        "roli. Frontend qaysi sahifani ko'rsatishni shu orqali hal qiladi."
-    ),
+    description="Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username va roli.",
     responses={200: UserInfoSerializer},
 )
 @api_view(["GET"])
 @permission_classes([permissions.IsAuthenticated])
 def role_view(request):
-    """GET /api/auth/me/ — kim kirgan va roli nima."""
+    """GET /api/auth/me/ - kim kirgan va roli nima."""
     return Response(user_payload(request.user), status=status.HTTP_200_OK)

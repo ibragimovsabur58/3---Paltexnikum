@@ -6,33 +6,65 @@ settings.py -> REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] ga qo'shing:
     "chat": "30/min",
 """
 from datetime import timedelta
-
+from datetime import date
+from .sections import HasTeacherProfile
 from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
 from django.db.models import Avg, Count, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-
+from django.db.models import ProtectedError, Q
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
+from django.contrib.auth.models import User
 
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from .sections import IsAdminRole
 
+from .auth_views import get_roles
 from .models import (
-    Announcement, Assignment, Attendance, Book, ChatMessage, Goal, Grade,
-    Lesson, Notification, Student, Subject, Submission, UserSettings,
+    Announcement,
+    Assignment,
+    Attendance,
+    Book,
+    ChatMessage,
+    Goal,
+    Grade,
+    Group,
+    Lesson,
+    Notification,
+    Student,
+    Subject,
+    Submission,
+    UserSettings,
+    Teacher,
 )
 from .serializers import (
-    AnnouncementSerializer, AssignmentSerializer, AttendanceSerializer,
-    BookSerializer, ChatMessageSerializer, GoalSerializer, GradeSerializer,
-    LessonSerializer, NotificationSerializer, ProfileUpdateSerializer,
-    StudentSerializer, SubmissionSerializer, UserSettingsSerializer,
+    AnnouncementSerializer,
+    AssignmentSerializer,
+    AttendanceSerializer,
+    BookSerializer,
+    ChatMessageSerializer,
+    GoalSerializer,
+    GradeSerializer,
+    LessonSerializer,
+    NotificationSerializer,
+    ProfileUpdateSerializer,
+    StudentSerializer,
+    SubmissionSerializer,
+    UserSettingsSerializer,
 )
-
 CHAT_HISTORY_LIMIT = 100
 RATING_TOP = 20
+
+ATTENDANCE_STATUSES = ("present", "absent", "late")
 
 
 # ==============================================================================
@@ -194,24 +226,53 @@ class DashboardView(APIView):
     ),
 )
 class MeView(APIView):
-    permission_classes = [HasStudentProfile]
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
-    def _get_student(self, request):
-        return Student.objects.select_related("user", "group").get(user=request.user)
+    def _serialize_user(self, request):
+        user = request.user
+        if hasattr(user, "student") and user.student is not None:
+            data = StudentSerializer(user.student, context={"request": request}).data
+            data["first_name"] = user.first_name
+            data["last_name"] = user.last_name
+            data["username"] = user.username
+            data["roles"] = get_roles(user)
+            return data
+
+        roles = get_roles(user)
+        return {
+            "id": user.id,
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "full_name": f"{user.first_name} {user.last_name}".strip() or user.username,
+            "role": roles[0] if roles else None,
+            "roles": roles,
+            "avatar": None,
+        }
 
     def get(self, request):
-        return Response(
-            StudentSerializer(self._get_student(request), context={"request": request}).data
-        )
+        return Response(self._serialize_user(request), status=status.HTTP_200_OK)
 
     def patch(self, request):
-        student = self._get_student(request)
-        s = ProfileUpdateSerializer(
-            student, data=request.data, partial=True, context={"request": request}
-        )
-        s.is_valid(raise_exception=True)
-        student = s.save()
-        return Response(StudentSerializer(student, context={"request": request}).data)
+        user = request.user
+        if hasattr(user, "student") and user.student is not None:
+            s = ProfileUpdateSerializer(
+                user.student, data=request.data, partial=True, context={"request": request}
+            )
+            s.is_valid(raise_exception=True)
+            s.save()
+            return Response(self._serialize_user(request), status=status.HTTP_200_OK)
+
+        changed = []
+        for field in ("first_name", "last_name"):
+            if field in request.data:
+                setattr(user, field, str(request.data[field]).strip()[:150])
+                changed.append(field)
+        if changed:
+            user.save(update_fields=changed)
+
+        return Response(self._serialize_user(request), status=status.HTTP_200_OK)
 
 
 # ----------------------------------------------------------
@@ -823,11 +884,10 @@ class NotificationViewSet(
         ),
         responses={200: serializers.DictField()},
     )
-    @action(detail=False, methods=["get"], url_path="unread-count")
+    @action(detail=False, url_path="unread-count")
     def unread_count(self, request):
-        count = self.get_queryset().filter(is_read=False).count()
-        return Response({"unread_count": count})
-
+     n = Notification.objects.filter(user=request.user, is_read=False).count()
+     return Response({"unread": n})
 
 # ----------------------------------------------------------
 # 2.3 KUTUBXONA API | Rol: Tizimga kirgan foydalanuvchi
@@ -924,6 +984,8 @@ class ChangePasswordSerializer(serializers.Serializer):
     responses={200: serializers.DictField()},
 )
 class ChangePasswordView(APIView):
+    """POST /api/settings/change-password/ {old_password, new_password}"""
+
     permission_classes = [permissions.IsAuthenticated]
     throttle_classes = [PasswordChangeThrottle]
 
@@ -932,4 +994,694 @@ class ChangePasswordView(APIView):
         s.is_valid(raise_exception=True)
         request.user.set_password(s.validated_data["new_password"])
         request.user.save(update_fields=["password"])
-        return Response({"detail": "Parol muvaffaqiyatli o'zgartirildi."})
+        return Response(
+            {"detail": "Parol muvaffaqiyatli o'zgartirildi. Qayta kiring."},
+            status=status.HTTP_200_OK,
+        )
+
+
+
+
+
+def _parse_att_date(raw_date):
+    if isinstance(raw_date, date):
+        return raw_date
+    if isinstance(raw_date, str):
+        try:
+            return date.fromisoformat(raw_date.strip())
+        except ValueError:
+            pass
+    raise ValidationError({"date": ["Sana YYYY-MM-DD formatida bo'lishi kerak."]})
+
+
+def _serialize_admin_user(u):
+    roles = []
+    if u.is_staff or u.is_superuser:
+        roles.append("admin")
+    if hasattr(u, "teacher") and u.teacher is not None:
+        roles.append("teacher")
+    if hasattr(u, "student") and u.student is not None:
+        roles.append("student")
+    return {
+        "id": u.id,
+        "username": u.username,
+        "first_name": u.first_name,
+        "last_name": u.last_name,
+        "is_active": u.is_active,
+        "role": roles[0] if roles else None,
+        "roles": roles,
+    }
+
+
+def _paginated_response(request, items, limit=20):
+    total = len(items)
+    try:
+        page = max(1, int(request.query_params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+
+    start = (page - 1) * limit
+    end = start + limit
+    sliced = items[start:end]
+
+    base_uri = request.build_absolute_uri(request.path)
+    next_url = f"{base_uri}?page={page + 1}" if end < total else None
+    prev_url = f"{base_uri}?page={page - 1}" if page > 1 else None
+
+    return Response(
+        {
+            "count": total,
+            "next": next_url,
+            "previous": prev_url,
+            "results": sliced,
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+class HasTeacherProfile(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and hasattr(request.user, "teacher")
+            and request.user.teacher is not None
+        )
+
+
+class IsAdminRole(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_staff or request.user.is_superuser)
+        )
+
+
+def parse_positive_int(raw_val, field_name="id"):
+    try:
+        val = int(raw_val)
+    except (TypeError, ValueError):
+        raise ValidationError({field_name: ["Musbat butun son bo'lishi kerak."]})
+    if val <= 0:
+        raise ValidationError({field_name: ["Musbat butun son bo'lishi kerak."]})
+    return val
+
+
+def _parse_att_date(raw_date):
+    if isinstance(raw_date, date):
+        return raw_date
+    if isinstance(raw_date, str):
+        try:
+            return date.fromisoformat(raw_date.strip())
+        except ValueError:
+            pass
+    raise ValidationError({"date": ["Sana YYYY-MM-DD formatida bo'lishi kerak."]})
+
+
+def _serialize_admin_user(u):
+    roles = []
+    if u.is_staff or u.is_superuser:
+        roles.append("admin")
+    if hasattr(u, "teacher") and u.teacher is not None:
+        roles.append("teacher")
+    if hasattr(u, "student") and u.student is not None:
+        roles.append("student")
+    return {
+        "id": u.id,
+        "username": u.username,
+        "first_name": u.first_name,
+        "last_name": u.last_name,
+        "is_active": u.is_active,
+        "role": roles[0] if roles else None,
+        "roles": roles,
+    }
+
+
+def _serialize_admin_group(group):
+    return {
+        "id": group.id,
+        "name": group.name,
+        "direction": group.direction,
+    }
+
+
+def _paginated_response(request, items, limit=20):
+    total = len(items)
+    try:
+        page = max(1, int(request.query_params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+
+    start = (page - 1) * limit
+    end = start + limit
+    sliced = items[start:end]
+
+    base_uri = request.build_absolute_uri(request.path)
+    next_url = f"{base_uri}?page={page + 1}" if end < total else None
+    prev_url = f"{base_uri}?page={page - 1}" if page > 1 else None
+
+    return Response(
+        {
+            "count": total,
+            "next": next_url,
+            "previous": prev_url,
+            "results": sliced,
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+# ==================== O'QITUVCHI ====================
+
+
+class TeacherAttendanceView(APIView):
+    """
+    GET  /api/teacher/attendance/?group=<id>&subject=<id>&date=YYYY-MM-DD
+    POST /api/teacher/attendance/ -> {"subject": 1, "date": "2026-12-10", "records": [{"student": 1, "status": "present"}]}
+    """
+
+    permission_classes = [HasTeacherProfile]
+
+    def _get_teacher_subject(self, user, subject_id):
+        return get_object_or_404(
+            Subject.objects.prefetch_related("groups"),
+            id=subject_id,
+            teacher=user.teacher,
+        )
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="Davomat ro'yxatini ko'rish",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request):
+        subject_id = (
+            parse_positive_int(request.query_params.get("subject"), "subject")
+            if request.query_params.get("subject")
+            else None
+        )
+        qs = Attendance.objects.filter(
+            subject__teacher=request.user.teacher
+        ).select_related("student__user", "subject")
+
+        if subject_id:
+            qs = qs.filter(subject_id=subject_id)
+        if request.query_params.get("group"):
+            group_id = parse_positive_int(request.query_params.get("group"), "group")
+            qs = qs.filter(student__group_id=group_id)
+        if request.query_params.get("date"):
+            parsed_date = _parse_att_date(request.query_params.get("date"))
+            qs = qs.filter(date=parsed_date)
+
+        data = [
+            {
+                "id": item.id,
+                "student": item.student_id,
+                "student_name": item.student.user.get_full_name()
+                or item.student.user.username,
+                "subject": item.subject_id,
+                "subject_name": item.subject.name,
+                "date": item.date.isoformat(),
+                "status": item.status,
+            }
+            for item in qs
+        ]
+        return Response({"results": data}, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="Davomat belgilash",
+        request=serializers.DictField(),
+        responses={200: serializers.DictField()},
+    )
+    def post(self, request):
+        subject_id = parse_positive_int(request.data.get("subject"), "subject")
+        parsed_date = _parse_att_date(request.data.get("date"))
+        records = request.data.get("records")
+
+        if not isinstance(records, list) or not records:
+            raise ValidationError(
+                {"detail": "date va records (bo'sh bo'lmagan ro'yxat) majburiy."}
+            )
+
+        subject = self._get_teacher_subject(request.user, subject_id)
+        allowed_group_ids = set(subject.groups.values_list("id", flat=True))
+        saved = []
+
+        with transaction.atomic():
+            for row in records:
+                student_id = parse_positive_int(row.get("student"), "student")
+                att_status = row.get("status")
+                if att_status not in ATTENDANCE_STATUSES:
+                    raise ValidationError(
+                        {
+                            "status": f"Holat quyidagilardan biri bo'lishi kerak: {', '.join(sorted(ATTENDANCE_STATUSES))}."
+                        }
+                    )
+
+                student = get_object_or_404(
+                    Student.objects.select_related("user"), id=student_id
+                )
+                if student.group_id not in allowed_group_ids:
+                    raise ValidationError(
+                        {
+                            "student": f"Talaba (id={student.id}) ushbu fanga biriktirilgan guruhda emas."
+                        }
+                    )
+
+                obj, _ = Attendance.objects.update_or_create(
+                    student=student,
+                    subject=subject,
+                    date=parsed_date,
+                    defaults={"status": att_status},
+                )
+                saved.append(
+                    {
+                        "id": obj.id,
+                        "student": obj.student_id,
+                        "subject": obj.subject_id,
+                        "date": obj.date.isoformat(),
+                        "status": obj.status,
+                    }
+                )
+
+        return Response({"results": saved, "count": len(saved)}, status=status.HTTP_200_OK)
+
+
+class SubmissionGradeView(APIView):
+    """PATCH /api/submissions/<id>/grade/ -> {"score": 5, "teacher_comment": "Yaxshi"}"""
+
+    permission_classes = [HasTeacherProfile]
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="Topshiriqqa baho qo'yish",
+        request=serializers.DictField(),
+        responses={200: serializers.DictField()},
+    )
+    def patch(self, request, pk):
+        submission = get_object_or_404(
+            Submission.objects.select_related("assignment__subject"),
+            id=pk,
+            assignment__subject__teacher=request.user.teacher,
+        )
+
+        if "score" not in request.data:
+            raise ValidationError({"score": ["Baho (score) majburiy."]})
+
+        score = parse_positive_int(request.data.get("score"), "score")
+        if not (1 <= score <= 5):
+            raise ValidationError({"score": ["Baho 1 dan 5 gacha bo'lishi kerak."]})
+
+        comment = request.data.get("teacher_comment", submission.teacher_comment)
+        submission.score = score
+        submission.teacher_comment = str(comment).strip()
+        submission.save(update_fields=["score", "teacher_comment"])
+
+        return Response(
+            {
+                "id": submission.id,
+                "assignment": submission.assignment_id,
+                "student": submission.student_id,
+                "score": submission.score,
+                "teacher_comment": submission.teacher_comment,
+                "is_late": submission.is_late,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class TeacherClassesView(APIView):
+    """GET /api/teacher/classes/"""
+
+    permission_classes = [HasTeacherProfile]
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="O'qituvchi fanlari va guruhlari",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request):
+        subjects = (
+            Subject.objects.filter(teacher=request.user.teacher)
+            .prefetch_related("groups")
+            .order_by("id")
+        )
+        items = []
+        for subj in subjects:
+            for grp in subj.groups.all().order_by("id"):
+                items.append(
+                    {
+                        "id": f"{subj.id}-{grp.id}",
+                        "subject_id": subj.id,
+                        "subject_name": subj.name,
+                        "group_id": grp.id,
+                        "group_name": grp.name,
+                        "direction": grp.direction,
+                    }
+                )
+        return _paginated_response(request, items)
+
+
+class TeacherStudentsView(APIView):
+    """GET /api/teacher/students/?group=<id>&search=..."""
+
+    permission_classes = [HasTeacherProfile]
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="O'qituvchi guruhlaridagi talabalar",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request):
+        group_ids = set(
+            Subject.objects.filter(teacher=request.user.teacher).values_list(
+                "groups__id", flat=True
+            )
+        )
+        group_ids.discard(None)
+
+        qs = (
+            Student.objects.filter(group_id__in=group_ids)
+            .select_related("user", "group")
+            .order_by("id")
+        )
+
+        if request.query_params.get("group"):
+            group_id = parse_positive_int(request.query_params.get("group"), "group")
+            qs = qs.filter(group_id=group_id)
+
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(student_id__icontains=search)
+                | Q(user__username__icontains=search)
+                | Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
+            )
+
+        data = [
+            {
+                "id": st.id,
+                "student_id": st.student_id,
+                "full_name": st.user.get_full_name() or st.user.username,
+                "username": st.user.username,
+                "group": st.group_id,
+                "group_name": st.group.name,
+                "course": st.course,
+            }
+            for st in qs
+        ]
+        return _paginated_response(request, data)
+
+
+class TeacherAssignmentSubmissionsView(APIView):
+    """GET /api/teacher/assignments/<int:pk>/submissions/"""
+
+    permission_classes = [HasTeacherProfile]
+
+    @extend_schema(
+        tags=["O'qituvchi"],
+        summary="Topshiriqqa yuborilgan javoblar ro'yxati",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request, pk):
+        assignment = get_object_or_404(
+            Assignment.objects.select_related("subject", "group"),
+            id=pk,
+            subject__teacher=request.user.teacher,
+        )
+        submissions = (
+            Submission.objects.filter(assignment=assignment)
+            .select_related("student__user", "student__group")
+            .order_by("-submitted_at")
+        )
+        data = [
+            {
+                "id": sub.id,
+                "assignment": sub.assignment_id,
+                "student": sub.student_id,
+                "student_name": sub.student.user.get_full_name()
+                or sub.student.user.username,
+                "group_name": sub.student.group.name,
+                "comment": sub.comment,
+                "file_url": sub.file.url if sub.file else None,
+                "submitted_at": sub.submitted_at.isoformat(),
+                "is_late": sub.is_late,
+                "score": sub.score,
+                "teacher_comment": sub.teacher_comment,
+            }
+            for sub in submissions
+        ]
+        return _paginated_response(request, data)
+
+
+# ==================== ADMIN ====================
+
+
+class AdminUserListCreateView(APIView):
+    """
+    GET  /api/admin/users/?role=student|teacher|admin&search=...&page=1
+    POST /api/admin/users/
+    """
+
+    permission_classes = [IsAdminRole]
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Foydalanuvchilar ro'yxati",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request):
+        qs = User.objects.select_related("student", "teacher").order_by("id")
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(username__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+
+        role = (request.query_params.get("role") or "").strip().lower()
+        users = [_serialize_admin_user(u) for u in qs]
+        if role:
+            users = [u for u in users if role in u["roles"]]
+
+        return _paginated_response(request, users)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Yangi foydalanuvchi yaratish",
+        request=serializers.DictField(),
+        responses={201: serializers.DictField()},
+    )
+    def post(self, request):
+        username = (request.data.get("username") or "").strip()
+        password = request.data.get("password") or ""
+        first_name = (request.data.get("first_name") or "").strip()
+        last_name = (request.data.get("last_name") or "").strip()
+        role = (request.data.get("role") or "student").strip().lower()
+
+        if not username or not password:
+            raise ValidationError({"detail": "username va password majburiy."})
+        if User.objects.filter(username__iexact=username).exists():
+            raise ValidationError({"username": ["Bu login allaqachon band."]})
+        if role not in {"student", "teacher", "admin"}:
+            raise ValidationError(
+                {"role": ["Rol student, teacher yoki admin bo'lishi kerak."]}
+            )
+
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=username,
+                password=password,
+                first_name=first_name,
+                last_name=last_name,
+                is_staff=(role == "admin"),
+            )
+            if role == "teacher":
+                Teacher.objects.get_or_create(user=user)
+            elif role == "student":
+                group_id = request.data.get("group")
+                student_id = (
+                    request.data.get("student_id") or f"STU{user.id:05d}"
+                ).strip()
+                group = (
+                    get_object_or_404(Group, id=parse_positive_int(group_id, "group"))
+                    if group_id
+                    else Group.objects.first()
+                )
+                if group is None:
+                    raise ValidationError({"group": ["Talaba uchun guruh mavjud emas."]})
+                Student.objects.create(user=user, group=group, student_id=student_id)
+
+        user.refresh_from_db()
+        return Response(_serialize_admin_user(user), status=status.HTTP_201_CREATED)
+
+
+class AdminUserDetailView(APIView):
+    """GET / PATCH / DELETE /api/admin/users/<int:pk>/"""
+
+    permission_classes = [IsAdminRole]
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Foydalanuvchi ma'lumotini ko'rish",
+        operation_id="admin_users_retrieve",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request, pk):
+        user = get_object_or_404(
+            User.objects.select_related("student", "teacher"), id=pk
+        )
+        return Response(_serialize_admin_user(user), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Foydalanuvchini tahrirlash",
+        operation_id="admin_users_partial_update",
+        request=serializers.DictField(),
+        responses={200: serializers.DictField()},
+    )
+    def patch(self, request, pk):
+        user = get_object_or_404(
+            User.objects.select_related("student", "teacher"), id=pk
+        )
+        changed = []
+        for field in ("first_name", "last_name"):
+            if field in request.data:
+                setattr(user, field, str(request.data[field]).strip()[:150])
+                changed.append(field)
+        if "is_active" in request.data:
+            user.is_active = bool(request.data["is_active"])
+            changed.append("is_active")
+        if changed:
+            user.save(update_fields=changed)
+
+        return Response(_serialize_admin_user(user), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Foydalanuvchini o'chirish",
+        operation_id="admin_users_destroy",
+        responses={204: None},
+    )
+    def delete(self, request, pk):
+        user = get_object_or_404(User, id=pk)
+        user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminGroupListCreateView(APIView):
+    """GET / POST /api/admin/groups/"""
+
+    permission_classes = [IsAdminRole]
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Guruhlar ro'yxati",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request):
+        groups = Group.objects.order_by("id")
+        data = [_serialize_admin_group(g) for g in groups]
+        return _paginated_response(request, data)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Yangi guruh yaratish",
+        request=serializers.DictField(),
+        responses={201: serializers.DictField()},
+    )
+    def post(self, request):
+        raw_name = request.data.get("name")
+        name = str(raw_name).strip() if raw_name is not None else ""
+        if not name:
+            raise ValidationError({"name": ["Guruh nomi majburiy."]})
+        if Group.objects.filter(name__iexact=name).exists():
+            raise ValidationError({"name": ["Bunday guruh allaqachon mavjud."]})
+
+        raw_direction = request.data.get("direction")
+        direction = (
+            str(raw_direction).strip()
+            if raw_direction is not None and str(raw_direction).strip()
+            else "Umumiy yo'nalish"
+        )
+
+        group = Group.objects.create(name=name[:20], direction=direction[:100])
+        return Response(_serialize_admin_group(group), status=status.HTTP_201_CREATED)
+
+
+class AdminGroupDetailView(APIView):
+    """GET / PATCH / DELETE /api/admin/groups/<int:pk>/"""
+
+    permission_classes = [IsAdminRole]
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Guruh ma'lumotini ko'rish",
+        operation_id="admin_groups_retrieve",
+        responses={200: serializers.DictField()},
+    )
+    def get(self, request, pk):
+        group = get_object_or_404(Group, id=pk)
+        return Response(_serialize_admin_group(group), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Guruhni tahrirlash",
+        operation_id="admin_groups_partial_update",
+        request=serializers.DictField(),
+        responses={200: serializers.DictField()},
+    )
+    def patch(self, request, pk):
+        group = get_object_or_404(Group, id=pk)
+        changed = []
+
+        if "name" in request.data:
+            raw_name = request.data["name"]
+            if raw_name is None:
+                raise ValidationError({"name": ["Guruh nomi bo'sh bo'lmasligi kerak."]})
+            name = str(raw_name).strip()
+            if not name:
+                raise ValidationError({"name": ["Guruh nomi bo'sh bo'lmasligi kerak."]})
+            if Group.objects.filter(name__iexact=name).exclude(pk=group.pk).exists():
+                raise ValidationError({"name": ["Bunday guruh allaqachon mavjud."]})
+            group.name = name[:20]
+            changed.append("name")
+
+        if "direction" in request.data:
+            raw_direction = request.data["direction"]
+            if raw_direction is None:
+                raise ValidationError({"direction": ["Yo'nalish bo'sh bo'lmasligi kerak."]})
+            direction = str(raw_direction).strip()
+            if not direction:
+                raise ValidationError({"direction": ["Yo'nalish bo'sh bo'lmasligi kerak."]})
+            group.direction = direction[:100]
+            changed.append("direction")
+
+        if changed:
+            group.save(update_fields=changed)
+
+        return Response(_serialize_admin_group(group), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin"],
+        summary="Guruhni o'chirish",
+        operation_id="admin_groups_destroy",
+        responses={204: None},
+    )
+    def delete(self, request, pk):
+        group = get_object_or_404(Group, id=pk)
+        try:
+            group.delete()
+        except ProtectedError:
+            raise ValidationError(
+                {
+                    "detail": [
+                        "Bu guruhga biriktirilgan talabalar bor, avval ularni boshqa guruhga o'tkazing."
+                    ]
+                }
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)

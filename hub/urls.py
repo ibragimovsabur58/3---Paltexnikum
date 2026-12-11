@@ -14,16 +14,37 @@ App urls. Asosiy loyihaning urls.py ida shunday ulang:
         path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
     ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 """
+
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .auth_views import LoginApi, role_view
 from .views import (
-    AnnouncementViewSet, AssignmentViewSet, AttendanceViewSet, BookViewSet,
-    ChangePasswordView, ChatViewSet, DashboardView, GoalViewSet, GradeViewSet,
-    LessonViewSet, MeView, NotificationViewSet, RatingView, SearchView,
+    AdminGroupDetailView,
+    AdminGroupListCreateView,
+    AdminUserDetailView,
+    AdminUserListCreateView,
+    AnnouncementViewSet,
+    AssignmentViewSet,
+    AttendanceViewSet,
+    BookViewSet,
+    ChangePasswordView,
+    ChatViewSet,
+    DashboardView,
+    GoalViewSet,
+    GradeViewSet,
+    LessonViewSet,
+    MeView,
+    NotificationViewSet,
+    RatingView,
+    SearchView,
     SettingsView,
+    SubmissionGradeView,
+    TeacherAssignmentSubmissionsView,
+    TeacherAttendanceView,
+    TeacherClassesView,
+    TeacherStudentsView,
 )
 
 router = DefaultRouter()
@@ -47,8 +68,24 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
     path("rating/", RatingView.as_view(), name="rating"),
     path("search/", SearchView.as_view(), name="search"),
+    # O'qituvchi
+    path("teacher/attendance/", TeacherAttendanceView.as_view(), name="teacher-attendance"),
+    path("submissions/<int:pk>/grade/", SubmissionGradeView.as_view(), name="submission-grade"),
+    path("teacher/classes/", TeacherClassesView.as_view(), name="teacher-classes"),
+    path("teacher/students/", TeacherStudentsView.as_view(), name="teacher-students"),
+    path(
+        "teacher/assignments/<int:pk>/submissions/",
+        TeacherAssignmentSubmissionsView.as_view(),
+        name="teacher-assignment-submissions",
+    ),
+    # Admin
+    path("admin/users/", AdminUserListCreateView.as_view(), name="admin-users"),
+    path("admin/users/<int:pk>/", AdminUserDetailView.as_view(), name="admin-user-detail"),
+    path("admin/groups/", AdminGroupListCreateView.as_view(), name="admin-groups"),
+    path("admin/groups/<int:pk>/", AdminGroupDetailView.as_view(), name="admin-group-detail"),
     # Sozlamalar
     path("settings/", SettingsView.as_view(), name="settings"),
     path("settings/change-password/", ChangePasswordView.as_view(), name="change-password"),
+    # Router
     path("", include(router.urls)),
 ]

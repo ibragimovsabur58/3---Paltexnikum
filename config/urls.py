@@ -10,9 +10,12 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
-
 class TaggedSpectacularAPIView(SpectacularAPIView):
     """Rol: Tizimga kirgan foydalanuvchi / Dasturchi — OpenAPI sxemasi."""
+
+    @extend_schema(exclude=True)
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
 
     @extend_schema(
         tags=["Schema"],
@@ -30,7 +33,7 @@ class TaggedSpectacularAPIView(SpectacularAPIView):
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include("hub.urls")),
-    path("api/schema/", TaggedSpectacularAPIView.as_view(), name="schema"),
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/schema/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
