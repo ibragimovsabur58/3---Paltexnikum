@@ -1,121 +1,131 @@
 from django.contrib.auth import authenticate, get_user_model
+from django.core.exceptions import ObjectDoesNotExist
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import permissions, serializers, status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 
-def _has_related_profile(user, attr_name):
-    return getattr(user, attr_name, None) is not None
+def _collect_user_roles(user) -> list[str]:
+    roles: list[str] = []
 
-
-def get_roles(user):
-    """Asosiy rol birinchi turadi: admin > teacher > student."""
-    roles = []
-    if user.is_staff or user.is_superuser:
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
         roles.append("admin")
-    if _has_related_profile(user, "teacher"):
-        roles.append("teacher")
-    if _has_related_profile(user, "student"):
-        roles.append("student")
+
+    for profile_attr, role_name in (("teacher", "teacher"), ("student", "student")):
+        try:
+            if getattr(user, profile_attr, None) is not None:
+                roles.append(role_name)
+        except ObjectDoesNotExist:
+            continue
+
     return roles
 
 
-def user_payload(user, roles=None):
-    roles = get_roles(user) if roles is None else roles
+get_roles = _collect_user_roles
+
+
+def _serialize_account(user, roles: list[str] | None = None) -> dict:
+    resolved_roles = get_roles(user) if roles is None else roles
     return {
-        "id": user.id,
+        "id": user.pk,
         "username": user.get_username(),
-        "role": roles[0] if roles else None,
-        "roles": roles,
+        "role": resolved_roles[0] if resolved_roles else None,
+        "roles": resolved_roles,
     }
 
 
-def find_user_by_login(login_input):
-    """Katta-kichik harfga e'tiborsiz qidiradi, lekin aniq moslikka ustunlik beradi."""
-    User = get_user_model()
-    field = User.USERNAME_FIELD
-    qs = User.objects.filter(**{f"{field}__iexact": login_input})
-    return qs.filter(**{field: login_input}).first() or qs.first()
-
-
-def build_tokens_for_user(user, roles):
-    """Access va refresh JWT tokenlarni yaratadi."""
-    refresh = RefreshToken.for_user(user)
+def _issue_jwt_pair(user, roles: list[str]) -> dict[str, str]:
+    token_bundle = RefreshToken.for_user(user)
     if roles:
-        refresh["role"] = roles[0]
+        token_bundle["role"] = roles[0]
     return {
-        "refresh": str(refresh),
-        "access": str(refresh.access_token),
+        "refresh": str(token_bundle),
+        "access": str(token_bundle.access_token),
     }
 
 
-class LoginInputSerializer(serializers.Serializer):
+def _resolve_username_case_insensitive(raw_identifier: str) -> str:
+    cleaned = raw_identifier.strip()
+    if not cleaned:
+        return cleaned
+
+    model_cls = get_user_model()
+    username_field = model_cls.USERNAME_FIELD
+    matches = model_cls.objects.filter(**{f"{username_field}__iexact": cleaned})
+    exact = matches.filter(**{username_field: cleaned}).first()
+    chosen = exact or matches.first()
+    return chosen.get_username() if chosen is not None else cleaned
+
+
+class CredentialsSerializer(serializers.Serializer):
     login = serializers.CharField(required=True, allow_blank=False, write_only=True)
     password = serializers.CharField(
-        required=True, allow_blank=False, write_only=True, trim_whitespace=False
+        required=True,
+        allow_blank=False,
+        write_only=True,
+        trim_whitespace=False,
     )
 
 
-class UserInfoSerializer(serializers.Serializer):
+class AccountSummarySerializer(serializers.Serializer):
     id = serializers.IntegerField()
     username = serializers.CharField()
     role = serializers.CharField(allow_null=True)
     roles = serializers.ListField(child=serializers.CharField())
 
 
-class LoginResponseSerializer(serializers.Serializer):
+class TokenSessionSerializer(serializers.Serializer):
     access = serializers.CharField()
     refresh = serializers.CharField()
-    user = UserInfoSerializer()
+    user = AccountSummarySerializer()
 
 
 class LoginApi(APIView):
-    """POST /api/auth/login/ - login + password orqali token olish."""
-
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    serializer_class = LoginInputSerializer
+    serializer_class = CredentialsSerializer
 
     @extend_schema(
         tags=["Autentifikatsiya"],
         summary="Tizimga kirish (Login) [Rol: Mehmon]",
-        description=(
-            "Rol: Mehmon. `login` va `password` yuboriladi. Muvaffaqiyatli bo'lsa "
-            "`access`, `refresh` tokenlar va foydalanuvchi roli (`admin`, `teacher`, `student`) qaytadi."
-        ),
-        request=LoginInputSerializer,
+        description="`login` va `password` yuboriladi; JWT tokenlar va foydalanuvchi roli qaytariladi.",
+        request=CredentialsSerializer,
         responses={
-            200: LoginResponseSerializer,
-            400: OpenApiResponse(description="Maydonlar to'ldirilmagan"),
+            200: TokenSessionSerializer,
+            400: OpenApiResponse(description="Maydonlar noto'g'ri to'ldirilgan"),
             401: OpenApiResponse(description="Login yoki parol noto'g'ri"),
         },
     )
     def post(self, request):
-        serializer = LoginInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        form = CredentialsSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
 
-        raw_login = serializer.validated_data["login"].strip()
-        password = serializer.validated_data["password"]
+        username_value = _resolve_username_case_insensitive(form.validated_data["login"])
+        password_value = form.validated_data["password"]
 
-        User = get_user_model()
-        user_obj = find_user_by_login(raw_login)
-        username = user_obj.get_username() if user_obj else raw_login
+        model_cls = get_user_model()
+        account = authenticate(
+            request=request,
+            **{model_cls.USERNAME_FIELD: username_value, "password": password_value},
+        )
 
-        user = authenticate(request, **{User.USERNAME_FIELD: username, "password": password})
-        if user is None:
-            raise AuthenticationFailed("Login yoki parol noto'g'ri.")
+        if account is None or not getattr(account, "is_active", True):
+            return Response(
+                {"detail": "Login yoki parol noto'g'ri."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
-        roles = get_roles(user)
-        tokens = build_tokens_for_user(user, roles)
+        roles = get_roles(account)
+        tokens = _issue_jwt_pair(account, roles)
+
         return Response(
             {
                 "access": tokens["access"],
                 "refresh": tokens["refresh"],
-                "user": user_payload(user, roles),
+                "user": _serialize_account(account, roles),
             },
             status=status.HTTP_200_OK,
         )
@@ -123,12 +133,11 @@ class LoginApi(APIView):
 
 @extend_schema(
     tags=["Autentifikatsiya"],
-    summary="Men kimman? (rolni aniqlash) [Rol: Tizimga kirgan foydalanuvchi]",
-    description="Rol: Tizimga kirgan foydalanuvchi. Token egasining ID, username va roli.",
-    responses={200: UserInfoSerializer},
+    summary="Joriy foydalanuvchi ma'lumoti [Rol: Autentifikatsiyalangan]",
+    description="Token egasining ID, username va rollarini qaytaradi.",
+    responses={200: AccountSummarySerializer},
 )
 @api_view(["GET"])
 @permission_classes([permissions.IsAuthenticated])
 def role_view(request):
-    """GET /api/auth/me/ - kim kirgan va roli nima."""
-    return Response(user_payload(request.user), status=status.HTTP_200_OK)
+    return Response(_serialize_account(request.user), status=status.HTTP_200_OK)
