@@ -210,3 +210,25 @@ class UserSettingsSerializer(serializers.ModelSerializer):
             "language", "dark_mode", "notifications_enabled",
             "email_notifications", "deadline_reminders", "grade_notifications",
         ]
+
+
+class CredentialsSerializer(serializers.Serializer):
+    login = serializers.CharField(required=True, allow_blank=False, write_only=True)
+    password = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+class AccountSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    username = serializers.CharField()
+    role = serializers.CharField(allow_null=True)
+    roles = serializers.ListField(child=serializers.CharField())
+
+
+class TokenSessionSerializer(serializers.Serializer):
+    access = serializers.CharField()
+    refresh = serializers.CharField()
+    user = AccountSummarySerializer()

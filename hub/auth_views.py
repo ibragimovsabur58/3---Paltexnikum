@@ -1,11 +1,12 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import permissions, serializers, status
+from rest_framework import permissions,  status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from .serializers import CredentialsSerializer, TokenSessionSerializer, AccountSummarySerializer
 
 
 def _collect_user_roles(user) -> list[str]:
@@ -60,27 +61,6 @@ def _resolve_username_case_insensitive(raw_identifier: str) -> str:
     return chosen.get_username() if chosen is not None else cleaned
 
 
-class CredentialsSerializer(serializers.Serializer):
-    login = serializers.CharField(required=True, allow_blank=False, write_only=True)
-    password = serializers.CharField(
-        required=True,
-        allow_blank=False,
-        write_only=True,
-        trim_whitespace=False,
-    )
-
-
-class AccountSummarySerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    username = serializers.CharField()
-    role = serializers.CharField(allow_null=True)
-    roles = serializers.ListField(child=serializers.CharField())
-
-
-class TokenSessionSerializer(serializers.Serializer):
-    access = serializers.CharField()
-    refresh = serializers.CharField()
-    user = AccountSummarySerializer()
 
 
 class LoginApi(APIView):
